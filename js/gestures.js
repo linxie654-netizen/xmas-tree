@@ -247,6 +247,7 @@ async function loadModelBuffer() {
     try {
         const bytes = await Promise.any([primary, slowStart]);
         controllers.forEach((c) => c.abort());
+        setStatus('手势模型下载完成，正在初始化…');
         await writeModelCache(bytes);
         return bytes;
     } catch (err) {
