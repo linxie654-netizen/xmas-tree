@@ -15,6 +15,16 @@ const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/w
 // 手势初始化永久卡在「正在加载手势模型…」。文件见 vendor/mediapipe/。
 const MODEL_PATH = './vendor/mediapipe/hand_landmarker.task';
 
+/**
+ * 同一份模型文件的第二个来源：jsDelivr 缓存本仓库的文件。
+ *
+ * 实测（同样的 7.8 MB，同一个网络）：GitHub Pages 单文件要 198 秒，jsDelivr
+ * 只要 4 秒 —— Pages 对大文件限速，不换源的话线上手势会一直转圈。
+ * 两个来源竞速，谁先下完用谁，慢的那个 abort 掉。
+ */
+const MODEL_CDN =
+    'https://cdn.jsdelivr.net/gh/linxie654-netizen/xmas-tree@main/vendor/mediapipe/hand_landmarker.task';
+
 const MODE_LABEL = {
     TREE: '握拳 · 聚成树',
     SCATTER: '张开 · 星云',
@@ -35,8 +45,13 @@ export async function initGestures() {
 
     try {
         const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
+        const buffer = await loadModelBuffer();
         handLandmarker = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
+            // 自己下载的好处：能竞速换源、能把「下载中」反馈给用户；
+            // 两路都失败时退回按路径加载，让 MediaPipe 自己再试一次。
+            baseOptions: buffer
+                ? { modelAssetBuffer: buffer, delegate: 'GPU' }
+                : { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
             runningMode: 'VIDEO',
             numHands: 1,
         });
@@ -65,6 +80,43 @@ export async function initGestures() {
         console.warn('[tree] 摄像头不可用', err);
         disableWebcamUI('摄像头不可用 · 触摸照样能玩');
         return false;
+    }
+}
+
+/**
+ * 并行下载手势模型，先到先用：jsDelivr 与「同源的本地文件」竞速。
+ * 慢的那路在另一路成功时 abort，避免白等 3 分钟。
+ * @returns {Promise<Uint8Array|null>} 两路都失败返回 null，由调用方退回按路径加载
+ */
+async function loadModelBuffer() {
+    setStatus('正在下载手势模型…');
+
+    const sources = [
+        ['jsDelivr', MODEL_CDN],
+        ['本机', MODEL_PATH],
+    ];
+    const controllers = sources.map(() => new AbortController());
+
+    const download = async ([label, url], controller) => {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
+        return new Uint8Array(await res.arrayBuffer());
+    };
+
+    try {
+        return await Promise.any(
+            sources.map((source, index) =>
+                download(source, controllers[index]).then((bytes) => {
+                    controllers.forEach((c, j) => {
+                        if (j !== index) c.abort();
+                    });
+                    return bytes;
+                })
+            )
+        );
+    } catch (err) {
+        console.warn('[tree] 两路模型都没下来，改由 MediaPipe 按路径自己加载', err);
+        return null;
     }
 }
 
