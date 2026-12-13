@@ -75,6 +75,17 @@ body {
     font-weight: 100;
 }
 
+/* CDN 慢 / 被拦时的兜底提示（由 index.html 里的普通 script 写入） */
+.loader-hint {
+    margin-top: 18px;
+    max-width: min(78vw, 420px);
+    color: rgba(233, 226, 208, 0.55);
+    font-size: 13px;
+    line-height: 1.7;
+    letter-spacing: 0.5px;
+    text-align: center;
+}
+
 /* 尊重「减少动态效果」的系统偏好 */
 @media (prefers-reduced-motion: reduce) {
     .spinner { animation: none; }

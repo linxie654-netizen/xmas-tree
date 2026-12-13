@@ -36,7 +36,29 @@
     <div id="loader">
         <div class="spinner"></div>
         <div class="loader-text">Loading Memories</div>
+        <div class="loader-hint" id="loader-hint"></div>
     </div>
+
+    <!--
+        加载兜底：three.js / MediaPipe 走 CDN，国内个别网络会慢到几分钟甚至被拦。
+        Module 加载失败时 js/main.js 根本不会执行，所以这段必须是普通 script。
+    -->
+    <script>
+        (function () {
+            var hint = document.getElementById('loader-hint');
+            var slow = setTimeout(function () {
+                if (hint) hint.textContent = '网络较慢，正在从 CDN 加载 3D 引擎…';
+            }, 8000);
+            var stuck = setTimeout(function () {
+                if (!document.getElementById('loader')) return;
+                if (hint) {
+                    hint.innerHTML = '加载超过 25 秒，可能是网络问题 —— 换 4G/5G 或稍后重试。<br>（技术细节：cdn.jsdelivr.net 被限速或拦截）';
+                }
+                clearTimeout(slow);
+            }, 25000);
+            window.__treeLoaderTimers = [slow, stuck];
+        })();
+    </script>
 
     <div id="canvas-container"></div>
 
