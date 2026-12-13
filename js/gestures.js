@@ -46,15 +46,12 @@ export async function initGestures() {
     try {
         const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
         const buffer = await loadModelBuffer();
-        handLandmarker = await HandLandmarker.createFromOptions(vision, {
-            // 自己下载的好处：能竞速换源、能把「下载中」反馈给用户；
-            // 两路都失败时退回按路径加载，让 MediaPipe 自己再试一次。
-            baseOptions: buffer
-                ? { modelAssetBuffer: buffer, delegate: 'GPU' }
-                : { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
-            runningMode: 'VIDEO',
-            numHands: 1,
-        });
+        if (!buffer) {
+            // 两路都没下来（弱网/被墙）：宁可明确告知，也不要一直转圈
+            disableWebcamUI('手势模型没下下来（网络太慢）· 触摸照样能玩');
+            return false;
+        }
+        handLandmarker = await createLandmarker(vision, buffer);
     } catch (err) {
         console.warn('[tree] 手势模型加载失败，仅鼠标模式可用', err);
         disableWebcamUI('手势模型加载失败 · 触摸照样能玩');
@@ -83,40 +80,180 @@ export async function initGestures() {
     }
 }
 
+/** 弱网下 7.6 MB 可能要几分钟，超过这个时间就直接放弃，别让用户干等。 */
+const DOWNLOAD_TIMEOUT = 150000;
+/** 模型下完就扔进 CacheStorage：下次刷新（或断网重开）直接命中，不用再等。 */
+const MODEL_CACHE_NAME = 'xmas-hand-model-v1';
+
 /**
- * 并行下载手势模型，先到先用：jsDelivr 与「同源的本地文件」竞速。
- * 慢的那路在另一路成功时 abort，避免白等 3 分钟。
- * @returns {Promise<Uint8Array|null>} 两路都失败返回 null，由调用方退回按路径加载
+ * GPU 推理在部分安卓设备/驱动上会直接失败，退回 CPU 还能用（慢一点但能识别）。
  */
-async function loadModelBuffer() {
-    setStatus('正在下载手势模型…');
-
-    const sources = [
-        ['jsDelivr', MODEL_CDN],
-        ['本机', MODEL_PATH],
-    ];
-    const controllers = sources.map(() => new AbortController());
-
-    const download = async ([label, url], controller) => {
-        const res = await fetch(url, { signal: controller.signal });
-        if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
-        return new Uint8Array(await res.arrayBuffer());
-    };
-
+async function createLandmarker(vision, buffer) {
+    const base = buffer ? { modelAssetBuffer: buffer } : { modelAssetPath: MODEL_PATH };
     try {
-        return await Promise.any(
-            sources.map((source, index) =>
-                download(source, controllers[index]).then((bytes) => {
-                    controllers.forEach((c, j) => {
-                        if (j !== index) c.abort();
-                    });
-                    return bytes;
-                })
-            )
+        return await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { ...base, delegate: 'GPU' },
+            runningMode: 'VIDEO',
+            numHands: 1,
+        });
+    } catch (err) {
+        console.warn('[tree] GPU 推理不可用，退回 CPU', err);
+        setStatus('GPU 不可用，改用 CPU 识别…');
+        return HandLandmarker.createFromOptions(vision, {
+            baseOptions: { ...base, delegate: 'CPU' },
+            runningMode: 'VIDEO',
+            numHands: 1,
+        });
+    }
+}
+
+/** 状态条更新节流：进度每秒刷几次就够，太频繁反而拖慢下载。 */
+function throttleStatus(build) {
+    let last = 0;
+    return () => {
+        const now = Date.now();
+        if (now - last < 400) return;
+        last = now;
+        setStatus(build());
+    };
+}
+
+async function readModelCache() {
+    if (!('caches' in window)) return null;
+    try {
+        const cache = await caches.open(MODEL_CACHE_NAME);
+        const hit = await cache.match(MODEL_CDN);
+        return hit ? new Uint8Array(await hit.arrayBuffer()) : null;
+    } catch {
+        return null;
+    }
+}
+
+async function writeModelCache(bytes) {
+    if (!('caches' in window)) return;
+    try {
+        const cache = await caches.open(MODEL_CACHE_NAME);
+        await cache.put(
+            MODEL_CDN,
+            new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } })
         );
     } catch (err) {
-        console.warn('[tree] 两路模型都没下来，改由 MediaPipe 按路径自己加载', err);
+        // 隐身模式/配额不足都会走到这里，不影响这一次使用
+        console.warn('[tree] 模型缓存写入失败', err);
+    }
+}
+
+/**
+ * 下载手势模型：先看 CacheStorage，再走 jsDelivr（单流吃满带宽），
+ * 只有「主源报错」或「12 秒还没下到 600KB」才把同源副本也挂上一起抢。
+ *
+ * 全程把已下载 MB 写进状态条 —— 7.6 MB 在弱网下要一两分钟，
+ * 没有进度的话用户只会觉得页面卡死了（真实用户反馈过）。
+ * @returns {Promise<Uint8Array|null>} 全部失败返回 null
+ */
+async function loadModelBuffer() {
+    const cached = await readModelCache();
+    if (cached) {
+        setStatus('手势模型来自本机缓存，正在初始化…');
+        return cached;
+    }
+
+    const controllers = [];
+    const progress = new Map();
+
+    const report = throttleStatus(() => {
+        let got = 0;
+        let total = 0;
+        progress.forEach((p) => {
+            got = Math.max(got, p.got);
+            total = Math.max(total, p.total);
+        });
+        if (!total) return '正在下载手势模型…（下载期间触摸也能玩）';
+        const mb = (bytes) => (bytes / 1048576).toFixed(1);
+        // content-length 可能是 gzip 后的长度，出现 got > total 时只报已下载量，别报一个假的百分比
+        if (got > total) return `手势模型已下载 ${mb(got)} MB · 触摸也能玩`;
+        const pct = Math.min(99, Math.round((got / total) * 100));
+        return `手势模型 ${mb(got)} / ${mb(total)} MB（${pct}%）· 触摸也能玩`;
+    });
+    report();
+
+    const download = async (label, url) => {
+        const controller = new AbortController();
+        controllers.push(controller);
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
+
+        const total = Number(res.headers.get('content-length')) || 0;
+        progress.set(label, { got: 0, total });
+
+        if (!res.body) {
+            const whole = new Uint8Array(await res.arrayBuffer());
+            progress.set(label, { got: whole.length, total: whole.length });
+            report();
+            return whole;
+        }
+
+        const reader = res.body.getReader();
+        const chunks = [];
+        let got = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            got += value.length;
+            progress.set(label, { got, total });
+            report();
+        }
+        const bytes = new Uint8Array(got);
+        let offset = 0;
+        for (const chunk of chunks) {
+            bytes.set(chunk, offset);
+            offset += chunk.length;
+        }
+        return bytes;
+    };
+
+    const maxGot = () => {
+        let got = 0;
+        progress.forEach((p) => {
+            got = Math.max(got, p.got);
+        });
+        return got;
+    };
+
+    let localStarted = null;
+    const startLocal = () => {
+        if (!localStarted) {
+            console.info('[tree] 启用同源副本下载手势模型');
+            localStarted = download('本机', MODEL_PATH);
+        }
+        return localStarted;
+    };
+
+    const primary = download('jsDelivr', MODEL_CDN).catch(async (err) => {
+        console.warn('[tree] jsDelivr 下载失败，改用同源副本', err);
+        return startLocal();
+    });
+
+    // 慢启动兜底：12 秒还没到 600KB 就别干等了
+    const slowStart = new Promise((resolve) => {
+        setTimeout(async () => {
+            if (maxGot() >= 600 * 1024) return; // 主源够快，这条不参与竞速
+            resolve(await startLocal());
+        }, 12000);
+    });
+
+    const timer = setTimeout(() => controllers.forEach((c) => c.abort()), DOWNLOAD_TIMEOUT);
+    try {
+        const bytes = await Promise.any([primary, slowStart]);
+        controllers.forEach((c) => c.abort());
+        await writeModelCache(bytes);
+        return bytes;
+    } catch (err) {
+        console.warn('[tree] 手势模型没下来', err);
         return null;
+    } finally {
+        clearTimeout(timer);
     }
 }
 
