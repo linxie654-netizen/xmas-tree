@@ -33,16 +33,21 @@ function createFoliage() {
     const count = CONFIG.particles.foliage;
     if (!count) return;
 
-    // 用低面数球体，配合实例缩放做出「针叶团」的感觉，比立方体柔和
+    /**
+     * 关键：用 MeshBasicMaterial + AdditiveBlending 而不是 Standard。
+     *
+     * 参考视频里那些是「发光的星尘颗粒」，不是被灯照亮的实心树叶：
+     *  - Standard 材质转到背光面就黑掉 —— 这就是「旋转的时候没有颜色」的原因
+     *  - Basic 不受灯光影响，转到哪都亮，再用 instanceColor 上色即可
+     *  - additive 让密集处自然叠亮，颗粒感更强
+     */
     const geometry = new THREE.IcosahedronGeometry(CONFIG.particles.leafSize, 0);
-    const material = new THREE.MeshStandardMaterial({
-        // 不要开 vertexColors：那是读 geometry 的顶点色。
-        // InstancedMesh 的逐实例颜色由 instanceColor 自动启用（USE_INSTANCING_COLOR）。
-        metalness: 0.0,
-        roughness: 0.75,
-        emissive: new THREE.Color(0x0d3a18),
-        emissiveIntensity: 0.85,
-        flatShading: true,
+    const material = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0.42,          // 单个粒子只当一个暗淡的小亮点，密度本身负责亮度
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
     });
 
     const instanced = makeInstancedMesh(geometry, material, count, true);
@@ -50,21 +55,37 @@ function createFoliage() {
     const dark = new THREE.Color(CONFIG.colors.leafDark);
     const mid = new THREE.Color(CONFIG.colors.leafMid);
     const light = new THREE.Color(CONFIG.colors.leafLight);
+    const confetti = CONFIG.colors.confetti.map((c) => new THREE.Color(c));
     const color = new THREE.Color();
 
     for (let i = 0; i < count; i++) {
         const holder = new THREE.Object3D();
-        holder.scale.setScalar(0.7 + Math.random() * 0.8);
+        holder.scale.setScalar(0.55 + Math.random() * 0.9);
         holder.rotation.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
         const p = new Particle(holder, 'LEAF', false, { mesh: instanced, index: i });
         particleSystem.push(p);
 
-        // 越高越亮（受顶部星光照射），再掺一点随机，避免整片死绿
+        // 高度决定绿色深浅（越高越亮），再随机掺碎彩，形成视频那种彩色颗粒带
         const h = CONFIG.particles.treeHeight;
         const t = (p.posTree.y + h / 2) / h;
-        const mix = Math.min(1, Math.max(0, t * 0.85 + Math.random() * 0.28));
+        const mix = Math.min(1, Math.max(0, t * 0.85 + Math.random() * 0.3));
         if (mix < 0.45) color.copy(dark).lerp(mid, mix / 0.45);
         else color.copy(mid).lerp(light, (mix - 0.45) / 0.55);
+
+        // 绿色要够亮才看得出"树"，additive 下 0.9~1.2 才接近视频的亮度
+        color.multiplyScalar(0.95 + Math.random() * 0.35);
+
+        // 顶部 12% 的粒子额外压暗：锥尖处单位体积粒子密度最高，
+        // 不压就会在树顶糊成一条白棍（additive 的必然结果）。
+        if (t > 0.88) color.multiplyScalar(0.32);
+
+        // 约 18% 的颗粒改成彩色点缀（红/金/蓝/粉/白），别整棵树一个色
+        if (Math.random() < 0.18) {
+            color.copy(confetti[(Math.random() * confetti.length) | 0]);
+            color.multiplyScalar(0.55);
+            if (t > 0.88) color.multiplyScalar(0.4);
+        }
+
         instanced.setColorAt(i, color);
     }
     if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
@@ -111,12 +132,12 @@ function createOrnaments() {
     const count = CONFIG.particles.ornaments;
     if (!count) return;
 
-    const geometry = new THREE.SphereGeometry(0.5, 20, 16);
-    const material = new THREE.MeshStandardMaterial({
-        metalness: 0.25,
-        roughness: 0.25,
-        envMapIntensity: 1.1,
-        emissiveIntensity: 0.5,
+    const geometry = new THREE.SphereGeometry(0.5, 16, 12);
+    // 同样用 Basic：挂球转到背光面不能变黑，否则转一圈颜色就没了
+    const material = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0.95,
+        toneMapped: false,
     });
 
     const instanced = makeInstancedMesh(geometry, material, count, false);
@@ -124,8 +145,8 @@ function createOrnaments() {
 
     for (let i = 0; i < count; i++) {
         const holder = new THREE.Object3D();
-        // 大小不一：0.35–0.85
-        const s = 0.35 + Math.random() * 0.5;
+        // 挂球比树叶大一点，但别太抢（视频里挂球是点缀，不是主角）
+        const s = 0.18 + Math.random() * 0.22;
         holder.scale.setScalar(s);
         const p = new Particle(holder, 'ORNAMENT', false, { mesh: instanced, index: i });
         // 挂球挂在树身表面（半径略大于树叶），高度随机分布
@@ -191,10 +212,10 @@ function createStar() {
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        opacity: 0.85,
+        opacity: 0.42,          // 压低：0.85 会把树顶糊成一团白
     });
     starGlow = new THREE.Sprite(glowMat);
-    starGlow.scale.setScalar(9);
+    starGlow.scale.setScalar(6);
     starGlow.position.copy(star.position);
     mainGroup.add(starGlow);
 }
@@ -206,8 +227,8 @@ export function updateStar(dt = 0.016) {
     // 沿自身 Z 轴慢慢转（视觉上就是星星在缓缓旋转）
     star.rotateZ(dt * 0.55);
     const pulse = 1 + 0.12 * Math.sin(clock.elapsedTime * 2.1);
-    star.material.emissiveIntensity = 1.6 * pulse;
-    if (starGlow) starGlow.scale.setScalar(9 * (1 + 0.08 * Math.sin(clock.elapsedTime * 1.7)));
+    star.material.emissiveIntensity = 1.1 * pulse;
+    if (starGlow) starGlow.scale.setScalar(6 * (1 + 0.08 * Math.sin(clock.elapsedTime * 1.7)));
 }
 
 /* ---------------- 5. 礼物盒 + 地面光晕 ---------------- */
@@ -215,7 +236,7 @@ export function updateStar(dt = 0.016) {
 function createGifts() {
     giftGroup = new THREE.Group();
     const palette = [0xff2d3a, 0x2f8bff, 0xffd166, 0x2f9b47, 0xff7ab8];
-    const ribbon = new THREE.MeshStandardMaterial({ color: 0xfff3c4, metalness: 0.6, roughness: 0.25 });
+    const ribbon = new THREE.MeshBasicMaterial({ color: 0xfff3c4, toneMapped: false });
 
     const spots = [
         { x: -5.4, z: 3.2, s: 1.35, r: 0.4 },
@@ -229,11 +250,10 @@ function createGifts() {
         const size = spot.s;
         const box = new THREE.Mesh(
             new THREE.BoxGeometry(size, size * 0.82, size),
-            new THREE.MeshStandardMaterial({
-                color: palette[i % palette.length],
-                metalness: 0.35,
-                roughness: 0.42,
-                emissive: new THREE.Color(palette[i % palette.length]).multiplyScalar(0.12),
+            // Basic + 略微压暗，靠边缘的丝带提亮，避免整块死色
+            new THREE.MeshBasicMaterial({
+                color: new THREE.Color(palette[i % palette.length]).multiplyScalar(0.78),
+                toneMapped: false,
             })
         );
         box.position.set(spot.x, -CONFIG.particles.treeHeight / 2 + size * 0.41, spot.z);
