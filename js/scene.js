@@ -62,31 +62,32 @@ function setupEnvironment() {
 }
 
 function setupLights() {
-    // 环境光压低一点，靠点光/聚光造层次
-    scene.add(new THREE.AmbientLight(0x8899cc, 0.35));
+    // 树叶已经改成自发光材质，不再依赖灯光照亮；
+    // 这里只保留极弱的层次光，主要给礼物盒/挂球一点点体积感。
+    scene.add(new THREE.AmbientLight(0x8899cc, 0.18));
 
-    // 树内部暖光：从树心往外透，让树叶有内发光感
-    const innerLight = new THREE.PointLight(0xffb14d, 42, 26, 2);
+    // 树内部暖光：从树心往外透
+    const innerLight = new THREE.PointLight(0xffb14d, 12, 22, 2);
     innerLight.position.set(0, 1.5, 0);
     mainGroup.add(innerLight);
 
-    // 树顶星光
-    const starLight = new THREE.PointLight(0xfff0b0, 55, 34, 2);
+    // 树顶星光（压低：原来 55 会把树顶糊成白块）
+    const starLight = new THREE.PointLight(0xfff0b0, 14, 26, 2);
     starLight.position.set(0, CONFIG.particles.treeHeight / 2 + 1.5, 0);
     mainGroup.add(starLight);
 
-    // 主光：右上前方，打亮近处
-    const key = new THREE.SpotLight(0xffe2b0, 900, 120, 0.72, 0.55, 1.6);
+    // 主光：右上前方
+    const key = new THREE.SpotLight(0xffe2b0, 220, 120, 0.72, 0.55, 1.6);
     key.position.set(26, 34, 30);
     scene.add(key);
 
     // 冷蓝背光：把远处压暗，制造纵深
-    const rim = new THREE.SpotLight(0x4a7bff, 420, 140, 0.9, 0.7, 1.4);
+    const rim = new THREE.SpotLight(0x4a7bff, 120, 140, 0.9, 0.7, 1.4);
     rim.position.set(-28, 14, -34);
     scene.add(rim);
 
-    // 正面极弱补光，避免正面死黑
-    const fill = new THREE.DirectionalLight(0xbcd0ff, 0.28);
+    // 正面极弱补光
+    const fill = new THREE.DirectionalLight(0xbcd0ff, 0.15);
     fill.position.set(0, 6, 40);
     scene.add(fill);
 }
