@@ -15,9 +15,28 @@ import { damp } from './utils.js';
 const _tmpScale = new THREE.Vector3();
 const _tmpTarget = new THREE.Vector3();
 const _invMatrix = new THREE.Matrix4();
+const _camDir = new THREE.Vector3();
 
-/** FOCUS 模式下被选中照片飞到的位置（世界坐标）。 */
-const FOCUS_WORLD_POS = new THREE.Vector3(0, 2, 35);
+/**
+ * FOCUS 模式下被选中的照片该放在哪。
+ *
+ * 旧实现写死世界坐标 (0, 2, 35)：相机默认在 z=50 没问题，但只要用户双指放大
+ * （OrbitControls 把相机推到 z≈17），那张照片就跑到相机背后 —— 表现就是
+ * 「捏合了，树散了，照片却不出来」。
+ * 现在改成沿相机朝向摆在镜头前，距离按 FOV 与宽高比现算，任何缩放/横竖屏下
+ * 都正好占画面短边的 55%。
+ */
+const FOCUS_FILL = 0.55;      // 占画面短边的比例
+const FOCUS_PHOTO_SIZE = 4.3; // 4.5 倍缩放后的拍立得边长（约值）
+
+function focusWorldPosition(out) {
+    const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2;
+    const aspect = camera.aspect || 1;
+    const distance =
+        FOCUS_PHOTO_SIZE / (FOCUS_FILL * 2 * Math.tan(halfFov) * Math.min(1, aspect));
+    camera.getWorldDirection(_camDir);
+    return out.copy(camera.position).addScaledVector(_camDir, distance);
+}
 
 export const particleSystem = [];
 
@@ -95,9 +114,10 @@ export class Particle {
 
         let target;
         if (isFocused) {
-            // 把世界坐标换算回 mainGroup 的局部坐标，这样树怎么转照片都停在镜头前
+            // 位置按相机当前位置算，再换算回 mainGroup 的局部坐标，
+            // 这样树怎么转、镜头怎么缩放，照片都稳稳停在镜头前
             _invMatrix.copy(mainGroup.matrixWorld).invert();
-            target = _tmpTarget.copy(FOCUS_WORLD_POS).applyMatrix4(_invMatrix);
+            target = focusWorldPosition(_tmpTarget).applyMatrix4(_invMatrix);
         } else if (mode === 'SCATTER' || mode === 'FOCUS') {
             target = this.posScatter;
         } else {

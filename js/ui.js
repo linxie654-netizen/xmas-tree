@@ -116,10 +116,10 @@ function onKeyDown(e) {
 /* ---------- 形态切换 ---------- */
 
 /**
- * 三种形态的统一入口：键盘 T/S 和触摸按钮都走这里，
+ * 三种形态的统一入口：键盘 T/S、触摸按钮、手势捏合都走这里，
  * 免得「切走之后 focusTarget 没清干净」这类问题出现两份实现。
  */
-function setMode(mode) {
+export function setMode(mode) {
     if (mode === 'FOCUS') {
         const target = pickRandomPhoto();
         if (!target) {

@@ -7,8 +7,7 @@
  */
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { CONFIG, STATE } from './config.js';
-import { particleSystem } from './particle.js';
-import { setStatus, setDebug } from './ui.js';
+import { setStatus, setDebug, setMode } from './ui.js';
 
 const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
 // 手势模型已本地化：storage.googleapis.com 在部分网络下不可达，原线上路径会让
@@ -337,13 +336,9 @@ function processGestures(result) {
         STATE.mode = 'TREE';
         STATE.focusTarget = null;
     } else if (pinchRatio < g.pinchRatio) {
-        if (STATE.mode !== 'FOCUS') {
-            STATE.mode = 'FOCUS';
-            const photos = particleSystem.filter((p) => p.type === 'PHOTO');
-            STATE.focusTarget = photos.length
-                ? photos[Math.floor(Math.random() * photos.length)].mesh
-                : null;
-        }
+        // 走 setMode 统一入口：一张照片都没有时会提示「先选照片」，
+        // 而不是进了 FOCUS 却没有任何东西飞出来
+        if (STATE.mode !== 'FOCUS') setMode('FOCUS');
     } else if (extensionRatio > g.openExtensionRatio) {
         STATE.mode = 'SCATTER';
         STATE.focusTarget = null;
