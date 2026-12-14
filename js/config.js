@@ -9,31 +9,32 @@ export const CONFIG = {
         fog: 0x04070f,
         gold: 0xffd166,          // 香槟金
         warmGold: 0xffb347,
-        leafDark: 0x0a2f14,      // 深松绿
-        leafMid: 0x146b2a,       // 中绿
-        leafLight: 0x2f9b47,     // 亮绿（受光面）
+        leafDark: 0x0a3d1a,      // 深松绿
+        leafMid: 0x1e8f3c,       // 中绿
+        leafLight: 0x5fd97a,     // 亮绿（受光面）
         snow: 0xffffff,
+        // 碎彩：绿为主 + 红金蓝粉白点缀（参考视频里是彩色颗粒混在一起的）
+        confetti: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xffffff, 0x5fd97a],
         // 挂饰配色：红 / 金 / 蓝 / 粉 / 银
         ornaments: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xdfe9f5],
     },
 
     /**
-     * 画质档位。粒子总量 = foliage + lights + ornaments + dust + snow。
-     * 每帧要在 JS 里合成实例矩阵，所以档位差异主要体现在「粒子上限」。
-     * 运行时 perf.js 还会根据真实帧率继续往下调（见 setActiveCount）。
+     * 画质档位。树叶是「星尘颗粒」—— 靠数量堆出颗粒感，不靠单个粒子大小。
+     * 运行时 perf.js 还会根据真实帧率继续往下调。
      */
     quality: {
-        high:   { foliage: 5200, lights: 700, ornaments: 150, dust: 1200, snow: 1000, pixelRatio: 2,   bloom: true },
-        medium: { foliage: 3000, lights: 460, ornaments: 120, dust: 700,  snow: 620,  pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 1500, lights: 260, ornaments: 80,  dust: 380,  snow: 340,  pixelRatio: 1,   bloom: false },
+        high:   { foliage: 12000, lights: 620, ornaments: 120, dust: 1100, snow: 900,  pixelRatio: 2,   bloom: true },
+        medium: { foliage: 7000,  lights: 420, ornaments: 96,  dust: 650,  snow: 560,  pixelRatio: 1.5, bloom: true },
+        low:    { foliage: 3000,  lights: 240, ornaments: 64,  dust: 320,  snow: 300,  pixelRatio: 1,   bloom: false },
     },
 
     particles: {
         // 各层数量由 applyQuality() 在启动时按设备填入
         treeHeight: 24,
         treeRadius: 8,
-        leafSize: 0.42,          // 树叶粒子基础尺寸
-        lightSize: 0.30,         // 灯带小球尺寸
+        leafSize: 0.11,          // ★ 极小颗粒：靠数量出颗粒感（0.42 是"块"，0.11 才是"星尘"）
+        lightSize: 0.22,         // 灯带小球尺寸
         spiralTurns: 7,          // 灯带绕树圈数
     },
 
@@ -43,9 +44,9 @@ export const CONFIG = {
     },
 
     bloom: {
-        strength: 0.42,          // 别太糊：0.42 已经够亮，1.0 以上会糊成一团
-        radius: 0.5,
-        threshold: 0.72,
+        strength: 0.28,          // 别太糊：树叶本身是自发光，Bloom 只需要一点点溢出
+        radius: 0.4,
+        threshold: 0.82,         // 阈值高一些，只有最亮的部分才泛光
     },
 
     camera: {
@@ -155,7 +156,6 @@ export function applyQuality(forcedTier) {
 
     return tier;
 }
-
 function detectTier() {
     const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
     const cores = navigator.hardwareConcurrency || 4;
