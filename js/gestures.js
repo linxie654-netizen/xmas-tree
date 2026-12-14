@@ -288,8 +288,9 @@ function predictWebcam() {
 /**
  * 用「相对比例」而非绝对像素距离判定手势，
  * 这样手离摄像头远近不同也能稳定识别。
+ * 导出是为了能在浏览器控制台里喂合成关键点做回归检查。
  */
-function processGestures(result) {
+export function processGestures(result) {
     if (!result.landmarks?.length) {
         STATE.hand.detected = false;
         setStatus('未检测到手');
@@ -324,21 +325,29 @@ function processGestures(result) {
 
     const extensionRatio = avgTipDist / handSize;
     const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
+    // 食指指尖离手腕多远（以手掌长归一）。握拳时食指是蜷回来的，这个值很小；
+    // 捏合时食指是伸出去的，这个值跟伸开差不多。
+    const indexTipDist = Math.hypot(lm[8].x - wrist.x, lm[8].y - wrist.y) / handSize;
 
     setDebug(
-        `size ${handSize.toFixed(3)} · ext ${extensionRatio.toFixed(2)} · pinch ${pinchRatio.toFixed(2)}`
+        `size ${handSize.toFixed(3)} · ext ${extensionRatio.toFixed(2)} · pinch ${pinchRatio.toFixed(2)} · idx ${indexTipDist.toFixed(2)}`
     );
 
     const g = CONFIG.gestures;
 
-    // 先判握拳：否则大拇指贴近食指时会被误判成「捏合」
-    if (extensionRatio < g.fistExtensionRatio) {
-        STATE.mode = 'TREE';
-        STATE.focusTarget = null;
-    } else if (pinchRatio < g.pinchRatio) {
+    // 捏合必须排在握拳前面判：大多数人做「捏」的时候另外三根指头是蜷着的，
+    // 平均伸展度会掉到握拳阈值以下 —— 旧代码先判握拳，于是捏合永远被吃成「聚成树」，
+    // 照片怎么都「发不出来」。
+    // 为了不让真正的握拳（大拇指也贴着食指）混进来，再加一道「食指是伸出的」判断。
+    const pinching = pinchRatio < g.pinchRatio && indexTipDist > 1.45;
+
+    if (pinching) {
         // 走 setMode 统一入口：一张照片都没有时会提示「先选照片」，
         // 而不是进了 FOCUS 却没有任何东西飞出来
         if (STATE.mode !== 'FOCUS') setMode('FOCUS');
+    } else if (extensionRatio < g.fistExtensionRatio) {
+        STATE.mode = 'TREE';
+        STATE.focusTarget = null;
     } else if (extensionRatio > g.openExtensionRatio) {
         STATE.mode = 'SCATTER';
         STATE.focusTarget = null;
