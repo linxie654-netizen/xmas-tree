@@ -86,6 +86,8 @@ const MODEL_CACHE_NAME = 'xmas-hand-model-v1';
 
 /**
  * GPU 推理在部分安卓设备/驱动上会直接失败，退回 CPU 还能用（慢一点但能识别）。
+ * numHands: 2 —— 录像里用户常常一只手张开、另一只手捏照片；
+ * 只认 1 只手时 MediaPipe 会把张开那只挑走，捏合永远轮不到。
  */
 async function createLandmarker(vision, buffer) {
     const base = buffer ? { modelAssetBuffer: buffer } : { modelAssetPath: MODEL_PATH };
@@ -93,7 +95,7 @@ async function createLandmarker(vision, buffer) {
         return await HandLandmarker.createFromOptions(vision, {
             baseOptions: { ...base, delegate: 'GPU' },
             runningMode: 'VIDEO',
-            numHands: 1,
+            numHands: 2,
         });
     } catch (err) {
         console.warn('[tree] GPU 推理不可用，退回 CPU', err);
@@ -101,7 +103,7 @@ async function createLandmarker(vision, buffer) {
         return HandLandmarker.createFromOptions(vision, {
             baseOptions: { ...base, delegate: 'CPU' },
             runningMode: 'VIDEO',
-            numHands: 1,
+            numHands: 2,
         });
     }
 }
@@ -291,64 +293,73 @@ function predictWebcam() {
  * 导出是为了能在浏览器控制台里喂合成关键点做回归检查。
  */
 export function processGestures(result) {
-    if (!result.landmarks?.length) {
+    const g = CONFIG.gestures;
+    const hands = [];
+
+    for (const lm of result.landmarks || []) {
+        const wrist = lm[0];
+        const middleMCP = lm[9];   // 中指指根
+
+        // 以「手腕→中指指根」为基准长度，抵消远近带来的尺度差异。
+        // 这道门槛必须在写 STATE.hand 之前：手太小说明人离得很远或识别不稳，
+        // 此时的坐标抖得厉害，一旦写进去就会直接甩动 SCATTER 模式下的视角。
+        const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
+        if (handSize < g.minHandSize) continue;
+
+        const finger = (i) => Math.hypot(lm[i].x - wrist.x, lm[i].y - wrist.y) / handSize;
+        const fingers = [finger(8), finger(12), finger(16), finger(20)]; // 食 中 无名 小指
+        const extensionRatio = (fingers[0] + fingers[1] + fingers[2] + fingers[3]) / 4;
+        const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
+
+        // 「捏 / 指」的两种真实做法：
+        //  1) 拇指食指指尖相碰（pinchRatio 很小），食指是伸出的；
+        //  2) 只伸食指、其余三指蜷起（录像里用户就是这么捏的，pinchRatio 约 1.0）。
+        const thumbIndexPinch = pinchRatio < g.pinchRatio && fingers[0] > 1.45;
+        const pointing = fingers[0] > 1.45 && fingers[1] < 0.95 && fingers[2] < 0.95 && fingers[3] < 0.95;
+
+        let gesture = null;
+        if (thumbIndexPinch || pointing) gesture = 'FOCUS';
+        else if (extensionRatio < g.fistExtensionRatio) gesture = 'TREE';
+        else if (extensionRatio > g.openExtensionRatio) gesture = 'SCATTER';
+
+        hands.push({ lm, middleMCP, handSize, fingers, extensionRatio, pinchRatio, gesture });
+    }
+
+    if (!hands.length) {
         STATE.hand.detected = false;
         setStatus('未检测到手');
         setDebug('—');
         return;
     }
 
-    const lm = result.landmarks[0];
-    const wrist = lm[0];
-    const middleMCP = lm[9];   // 中指指根
-
-    // 以「手腕→中指指根」为基准长度，抵消远近带来的尺度差异。
-    // 这道门槛必须在写 STATE.hand 之前：手太小说明人离得很远或识别不稳，
-    // 此时的坐标抖得厉害，一旦写进去就会直接甩动 SCATTER 模式下的视角。
-    const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
-    if (handSize < CONFIG.gestures.minHandSize) {
-        STATE.hand.detected = false;
-        return;
-    }
-
     STATE.hand.detected = true;
+
+    // 两只手同时在画面里时按优先级取一只：捏照片 > 握拳 > 张开。
+    // 用户常一边手张开、另一边手捏，旧代码只取 MediaPipe 给的第一只手（往往是张开那只）。
+    const active =
+        hands.find((h) => h.gesture === 'FOCUS') ||
+        hands.find((h) => h.gesture === 'TREE') ||
+        hands.find((h) => h.gesture === 'SCATTER') ||
+        hands[0];
 
     // 取负号做镜像：预览画面用 CSS scaleX(-1) 翻转过（照镜子的直觉），
     // 而 MediaPipe 给的是未翻转的原始坐标。不翻的话，用户看着预览里手往右移，
     // 树却往反方向转 —— 画面和操作对不上。
-    STATE.hand.x = -(middleMCP.x - 0.5) * 2;
-    STATE.hand.y = (middleMCP.y - 0.5) * 2;
-
-    const tips = [lm[8], lm[12], lm[16], lm[20]];
-    const avgTipDist =
-        tips.reduce((sum, t) => sum + Math.hypot(t.x - wrist.x, t.y - wrist.y), 0) / tips.length;
-
-    const extensionRatio = avgTipDist / handSize;
-    const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
-    // 食指指尖离手腕多远（以手掌长归一）。握拳时食指是蜷回来的，这个值很小；
-    // 捏合时食指是伸出去的，这个值跟伸开差不多。
-    const indexTipDist = Math.hypot(lm[8].x - wrist.x, lm[8].y - wrist.y) / handSize;
+    STATE.hand.x = -(active.middleMCP.x - 0.5) * 2;
+    STATE.hand.y = (active.middleMCP.y - 0.5) * 2;
 
     setDebug(
-        `size ${handSize.toFixed(3)} · ext ${extensionRatio.toFixed(2)} · pinch ${pinchRatio.toFixed(2)} · idx ${indexTipDist.toFixed(2)}`
+        `size ${active.handSize.toFixed(3)} · ext ${active.extensionRatio.toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · f ${active.fingers.map((n) => n.toFixed(2)).join('/')} · hands ${hands.length}`
     );
 
-    const g = CONFIG.gestures;
-
-    // 捏合必须排在握拳前面判：大多数人做「捏」的时候另外三根指头是蜷着的，
-    // 平均伸展度会掉到握拳阈值以下 —— 旧代码先判握拳，于是捏合永远被吃成「聚成树」，
-    // 照片怎么都「发不出来」。
-    // 为了不让真正的握拳（大拇指也贴着食指）混进来，再加一道「食指是伸出的」判断。
-    const pinching = pinchRatio < g.pinchRatio && indexTipDist > 1.45;
-
-    if (pinching) {
+    if (active.gesture === 'FOCUS') {
         // 走 setMode 统一入口：一张照片都没有时会提示「先选照片」，
         // 而不是进了 FOCUS 却没有任何东西飞出来
         if (STATE.mode !== 'FOCUS') setMode('FOCUS');
-    } else if (extensionRatio < g.fistExtensionRatio) {
+    } else if (active.gesture === 'TREE') {
         STATE.mode = 'TREE';
         STATE.focusTarget = null;
-    } else if (extensionRatio > g.openExtensionRatio) {
+    } else if (active.gesture === 'SCATTER') {
         STATE.mode = 'SCATTER';
         STATE.focusTarget = null;
     }

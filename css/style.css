@@ -187,8 +187,8 @@ input[type='file'] {
     position: absolute;
     bottom: calc(30px + env(safe-area-inset-bottom, 0px));
     left: calc(30px + env(safe-area-inset-left, 0px));
-    width: 280px;
-    height: 210px;
+    width: 176px;
+    height: 132px;
     border: 1px solid rgba(212, 175, 55, 0.5);
     box-shadow: 0 0 20px rgba(0, 0, 0, 0.9);
     border-radius: 4px;
@@ -204,6 +204,12 @@ input[type='file'] {
     height: 100%;
     object-fit: cover;
     transform: scaleX(-1); /* 镜像，符合照镜子的直觉 */
+}
+
+/* 点「隐藏摄像头」后：画面藏起来，但 <video> 继续解码，手势识别不受影响 */
+.cam-hidden #webcam-wrapper {
+    opacity: 0;
+    pointer-events: none;
 }
 
 /* 状态条：默认只在摄像头预览下方显示一行简短提示 */
@@ -285,8 +291,8 @@ input[type='file'] {
     .hint-text { text-align: center; }
 
     #webcam-wrapper {
-        width: 130px;
-        height: 98px;
+        width: 112px;
+        height: 84px;
         /* 竖屏顶部是标题的天下：预览挪到标题下方，别糊在「MERRY」上 */
         top: calc(120px + env(safe-area-inset-top, 0px));
         bottom: auto;
@@ -332,8 +338,8 @@ input[type='file'] {
     }
 
     #webcam-wrapper {
-        width: 200px;
-        height: 150px;
+        width: 160px;
+        height: 120px;
         bottom: calc(20px + env(safe-area-inset-bottom, 0px));
         left: calc(20px + env(safe-area-inset-left, 0px));
     }
