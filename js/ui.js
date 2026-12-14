@@ -1,7 +1,7 @@
 /**
  * 界面：加载遮罩、上传按钮、首次引导、保存图片、快捷键、状态条。
  */
-import { STATE } from './config.js';
+import { STATE, CONFIG } from './config.js';
 import { particleSystem } from './particle.js';
 import { handleImageUpload } from './photos.js';
 import { saveImage } from './capture.js';
@@ -35,6 +35,10 @@ export function initUI() {
     document.getElementById('mode-tree').addEventListener('click', () => setMode('TREE'));
     document.getElementById('mode-scatter').addEventListener('click', () => setMode('SCATTER'));
     document.getElementById('mode-focus').addEventListener('click', () => setMode('FOCUS'));
+
+    // 自动循环看图（顺序 / 随机）
+    document.getElementById('auto-btn').addEventListener('click', () => toggleAuto());
+    document.getElementById('order-btn').addEventListener('click', toggleOrder);
 
     window.addEventListener('keydown', onKeyDown);
 
@@ -145,6 +149,10 @@ function onKeyDown(e) {
             // 隐藏 / 显示摄像头预览（识别照常）
             toggleCameraPreview();
             break;
+        case 'a':
+            // 自动循环看图
+            toggleAuto();
+            break;
     }
 }
 
@@ -167,8 +175,94 @@ export function setMode(mode) {
         return;
     }
 
+    // 手动切到「聚成树 / 散开」时自动播放让位，否则每 4 秒又被拽回 FOCUS
+    if (AUTO.on) toggleAuto(false);
+
     STATE.mode = mode;
     STATE.focusTarget = null;
+}
+
+/* ---------- 自动播放（循环看图，不用捏手指） ---------- */
+
+const AUTO = {
+    on: false,
+    timer: null,
+    order: 'seq', // seq 顺序 | random 随机
+    index: 0,
+};
+
+/**
+ * 按文件名自然排序的照片列表。
+ * 上传是多张并发加载的，完成先后是乱的 —— 顺序播放必须按文件名重排，
+ * 「顺序」才对得上用户在相册/文件夹里看到的顺序。
+ */
+function photoList() {
+    return particleSystem
+        .filter((p) => p.type === 'PHOTO')
+        .sort((a, b) =>
+            String(a.mesh.userData.photoName || '').localeCompare(
+                String(b.mesh.userData.photoName || ''),
+                undefined,
+                { numeric: true }
+            )
+        );
+}
+
+function focusPhoto(mesh) {
+    STATE.focusTarget = mesh;
+    STATE.mode = 'FOCUS';
+}
+
+function autoStep() {
+    const list = photoList();
+    if (!list.length) {
+        setStatus('还没有照片 · 先点 SELECT FILES');
+        toggleAuto(false);
+        return;
+    }
+
+    if (AUTO.order === 'random') {
+        let i = Math.floor(Math.random() * list.length);
+        // 多于一张时避免连续两次抽到同一张，观感上才像"在轮播"
+        if (list.length > 1 && list[i].mesh === STATE.focusTarget) i = (i + 1) % list.length;
+        AUTO.index = i;
+    } else {
+        AUTO.index = (AUTO.index + 1) % list.length;
+    }
+
+    focusPhoto(list[AUTO.index].mesh);
+    const label = AUTO.order === 'random' ? '随机' : '顺序';
+    setStatus(`自动播放（${label}）${AUTO.index + 1}/${list.length} · 再点「停止播放」退出`);
+}
+
+/** 开关自动播放。 */
+export function toggleAuto(force) {
+    AUTO.on = typeof force === 'boolean' ? force : !AUTO.on;
+    clearInterval(AUTO.timer);
+    AUTO.timer = null;
+
+    if (AUTO.on) {
+        autoStep();
+        AUTO.timer = setInterval(autoStep, CONFIG.photos.autoIntervalMs);
+    }
+
+    const btn = document.getElementById('auto-btn');
+    if (btn) {
+        btn.textContent = AUTO.on ? '停止播放' : '自动播放';
+        btn.classList.toggle('active', AUTO.on);
+    }
+    if (!AUTO.on) setStatus('已停止自动播放');
+    return AUTO.on;
+}
+
+/** 顺序 ⇄ 随机 切换；正在播放时立刻按新顺序走一张。 */
+export function toggleOrder() {
+    AUTO.order = AUTO.order === 'seq' ? 'random' : 'seq';
+    const btn = document.getElementById('order-btn');
+    if (btn) btn.textContent = AUTO.order === 'seq' ? '顺序播放' : '随机播放';
+    if (AUTO.on) autoStep();
+    else setStatus(`自动播放顺序：${AUTO.order === 'seq' ? '按文件名顺序' : '随机'}`);
+    return AUTO.order;
 }
 
 function pickRandomPhoto() {

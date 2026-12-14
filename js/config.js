@@ -53,6 +53,7 @@ export const CONFIG = {
         maxCount: 120,           // 上限，防止选中一个上千张的文件夹后显存爆掉
         loops: 3,                // 照片沿树身螺旋绕几圈
         placeholderCount: 5,     // 一张照片都加载不到时挂几张占位图
+        autoIntervalMs: 4000,    // 自动播放：每张照片停多久（毫秒）
     },
 
     preload: {

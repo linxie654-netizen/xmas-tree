@@ -49,16 +49,18 @@ export async function loadInitialPhotos() {
     const local = await readManifest();
 
     if (local.length) {
-        await Promise.all(local.map((name) => loadPhoto(`./images/${name}`)));
+        await Promise.all(local.map((name) => loadPhoto(`./images/${name}`, name)));
     } else {
-        await Promise.all(CONFIG.preload.fallbackImages.map((url) => loadPhoto(url)));
+        await Promise.all(
+            CONFIG.preload.fallbackImages.map((url) => loadPhoto(url, url.split('/').pop() || ''))
+        );
     }
 
     // 一张都没加载成功（离线、或者外链图床挂了）就用本地生成的占位图兜底
     if (photoCount() === 0) {
         console.info('[tree] 未加载到任何照片，已挂上占位图。把照片放进 ./images/ 并列进 manifest.json 即可替换。');
         for (let i = 0; i < CONFIG.photos.placeholderCount; i++) {
-            addPhotoToScene(createPlaceholderTexture(i));
+            addPhotoToScene(createPlaceholderTexture(i), `placeholder-${i}`);
         }
     }
 }
@@ -76,13 +78,13 @@ async function readManifest() {
 }
 
 /** 加载一张图；无论成功失败都 resolve，这样调用方可以等「全部尝试完毕」。 */
-function loadPhoto(url) {
+function loadPhoto(url, name = '') {
     return new Promise((resolve) => {
         textureLoader.load(
             url,
             (texture) => {
                 texture.colorSpace = THREE.SRGBColorSpace;
-                addPhotoToScene(texture);
+                addPhotoToScene(texture, name);
                 resolve(true);
             },
             undefined,
@@ -94,7 +96,7 @@ function loadPhoto(url) {
     });
 }
 
-export function addPhotoToScene(texture) {
+export function addPhotoToScene(texture, name = '') {
     if (photoCount() >= CONFIG.photos.maxCount) {
         texture.dispose();
         return false;
@@ -121,6 +123,8 @@ export function addPhotoToScene(texture) {
     const group = new THREE.Group();
     group.add(frame, photo);
     group.scale.setScalar(0.8);
+    // 记下文件名，自动播放的「顺序」模式据此排序（异步加载完成的先后是乱的）
+    group.userData.photoName = name;
 
     photoMeshGroup.add(group);
     particleSystem.push(new Particle(group, 'PHOTO'));
@@ -189,7 +193,7 @@ export function handleImageUpload(event) {
             url,
             (texture) => {
                 texture.colorSpace = THREE.SRGBColorSpace;
-                addPhotoToScene(texture);
+                addPhotoToScene(texture, file.name);
                 URL.revokeObjectURL(url);
             },
             undefined,

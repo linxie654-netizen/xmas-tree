@@ -357,11 +357,9 @@ export function processGestures(result) {
         // 而不是进了 FOCUS 却没有任何东西飞出来
         if (STATE.mode !== 'FOCUS') setMode('FOCUS');
     } else if (active.gesture === 'TREE') {
-        STATE.mode = 'TREE';
-        STATE.focusTarget = null;
+        if (STATE.mode !== 'TREE') setMode('TREE');
     } else if (active.gesture === 'SCATTER') {
-        STATE.mode = 'SCATTER';
-        STATE.focusTarget = null;
+        if (STATE.mode !== 'SCATTER') setMode('SCATTER');
     }
 
     setStatus(MODE_LABEL[STATE.mode] ?? STATE.mode);
