@@ -1,42 +1,51 @@
 /**
- * MediaPipe 手势识别。
+ * MediaPipe 手势识别 + 状态机。
  *
- * 设计前提：这一整块都是「锦上添花」。没有摄像头、用户拒绝授权、CDN 连不上，
- * 都只会让手势失效，绝不能影响 3D 场景的渲染 —— 旧版本把 `await initMediaPipe()`
- * 放在 init() 里且没有兜底，模型下载一失败就永远停在 loading 界面。
+ * 状态优先级（高 → 低）：
+ *   FOCUS（捏合看照片）> BURST（双手张开满天）> TREE（握拳）> SCATTER（单手张开）
+ *
+ * 设计要点：
+ *  - 识别限频（CONFIG.gestures.detectFps），不跟渲染抢主线程
+ *  - 防抖：连续 N 帧同一结果才真正切状态，避免闪一下就乱跳
+ *  - 整块都是「锦上添花」：没摄像头/被墙/加载失败都只影响手势，场景照常渲染
  */
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
-import { CONFIG, STATE } from './config.js';
+import { CONFIG, STATE, setStateMode } from './config.js';
 import { setStatus, setDebug, setMode } from './ui.js';
 
 const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
-// 手势模型已本地化：storage.googleapis.com 在部分网络下不可达，原线上路径会让
-// 手势初始化永久卡在「正在加载手势模型…」。文件见 vendor/mediapipe/。
 const MODEL_PATH = './vendor/mediapipe/hand_landmarker.task';
-
-/**
- * 同一份模型文件的第二个来源：jsDelivr 缓存本仓库的文件。
- *
- * 实测（同样的 7.8 MB，同一个网络）：GitHub Pages 单文件要 198 秒，jsDelivr
- * 只要 4 秒 —— Pages 对大文件限速，不换源的话线上手势会一直转圈。
- * 两个来源竞速，谁先下完用谁，慢的那个 abort 掉。
- */
+/** 同一份模型的第二来源：GitHub Pages 对大文件限速到 ~200s，jsDelivr 只要几秒 */
 const MODEL_CDN =
     'https://cdn.jsdelivr.net/gh/linxie654-netizen/xmas-tree@main/vendor/mediapipe/hand_landmarker.task';
+
+const DOWNLOAD_TIMEOUT = 150000;
+const MODEL_CACHE_NAME = 'xmas-hand-model-v1';
 
 const MODE_LABEL = {
     TREE: '握拳 · 聚成树',
     SCATTER: '张开 · 星云',
+    BURST: '双手张开 · 满天',
     FOCUS: '捏合 · 看照片',
 };
 
-// 连续出错多少帧才提示用户（偶发单帧失败不值得打扰）
 const ERROR_LIMIT = 30;
 
 let handLandmarker = null;
 let video = null;
 let lastVideoTime = -1;
 let consecutiveErrors = 0;
+
+/* 防抖状态 */
+let candidateMode = null;
+let candidateFrames = 0;
+
+/* 识别限频 */
+let lastDetectAt = 0;
+
+export function isGestureReady() {
+    return Boolean(handLandmarker) && Boolean(video && video.videoWidth);
+}
 
 /** @returns {Promise<boolean>} 手势是否成功启用 */
 export async function initGestures() {
@@ -46,20 +55,17 @@ export async function initGestures() {
         const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
         const buffer = await loadModelBuffer();
         if (!buffer) {
-            // 两路都没下来（弱网/被墙）：宁可明确告知，也不要一直转圈
             disableWebcamUI('手势模型没下下来（网络太慢）· 触摸照样能玩');
             return false;
         }
         handLandmarker = await createLandmarker(vision, buffer);
     } catch (err) {
-        console.warn('[tree] 手势模型加载失败，仅鼠标模式可用', err);
+        console.warn('[tree] 手势模型加载失败，仅鼠标/触摸模式可用', err);
         disableWebcamUI('手势模型加载失败 · 触摸照样能玩');
         return false;
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-        // 安卓平板用 http://内网IP 打开时走的就是这条：不是没摄像头，
-        // 而是非安全上下文不给 getUserMedia。单指/按钮照样能玩。
         disableWebcamUI('手势需 https 或 localhost · 触摸照样能玩');
         return false;
     }
@@ -67,6 +73,7 @@ export async function initGestures() {
     try {
         const stream = await navigator.mediaDevices.getUserMedia({
             video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+            audio: false,
         });
         video.srcObject = stream;
         video.addEventListener('loadeddata', predictWebcam, { once: true });
@@ -79,23 +86,15 @@ export async function initGestures() {
     }
 }
 
-/** 弱网下 7.6 MB 可能要几分钟，超过这个时间就直接放弃，别让用户干等。 */
-const DOWNLOAD_TIMEOUT = 150000;
-/** 模型下完就扔进 CacheStorage：下次刷新（或断网重开）直接命中，不用再等。 */
-const MODEL_CACHE_NAME = 'xmas-hand-model-v1';
+/* ---------------- 模型加载（带进度 / 缓存 / 降级） ---------------- */
 
-/**
- * GPU 推理在部分安卓设备/驱动上会直接失败，退回 CPU 还能用（慢一点但能识别）。
- * numHands: 2 —— 录像里用户常常一只手张开、另一只手捏照片；
- * 只认 1 只手时 MediaPipe 会把张开那只挑走，捏合永远轮不到。
- */
 async function createLandmarker(vision, buffer) {
     const base = buffer ? { modelAssetBuffer: buffer } : { modelAssetPath: MODEL_PATH };
     try {
         return await HandLandmarker.createFromOptions(vision, {
             baseOptions: { ...base, delegate: 'GPU' },
             runningMode: 'VIDEO',
-            numHands: 2,
+            numHands: 2, // 双手满天需要两只手
         });
     } catch (err) {
         console.warn('[tree] GPU 推理不可用，退回 CPU', err);
@@ -108,7 +107,6 @@ async function createLandmarker(vision, buffer) {
     }
 }
 
-/** 状态条更新节流：进度每秒刷几次就够，太频繁反而拖慢下载。 */
 function throttleStatus(build) {
     let last = 0;
     return () => {
@@ -139,19 +137,10 @@ async function writeModelCache(bytes) {
             new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } })
         );
     } catch (err) {
-        // 隐身模式/配额不足都会走到这里，不影响这一次使用
         console.warn('[tree] 模型缓存写入失败', err);
     }
 }
 
-/**
- * 下载手势模型：先看 CacheStorage，再走 jsDelivr（单流吃满带宽），
- * 只有「主源报错」或「12 秒还没下到 600KB」才把同源副本也挂上一起抢。
- *
- * 全程把已下载 MB 写进状态条 —— 7.6 MB 在弱网下要一两分钟，
- * 没有进度的话用户只会觉得页面卡死了（真实用户反馈过）。
- * @returns {Promise<Uint8Array|null>} 全部失败返回 null
- */
 async function loadModelBuffer() {
     const cached = await readModelCache();
     if (cached) {
@@ -170,8 +159,7 @@ async function loadModelBuffer() {
             total = Math.max(total, p.total);
         });
         if (!total) return '正在下载手势模型…（下载期间触摸也能玩）';
-        const mb = (bytes) => (bytes / 1048576).toFixed(1);
-        // content-length 可能是 gzip 后的长度，出现 got > total 时只报已下载量，别报一个假的百分比
+        const mb = (b) => (b / 1048576).toFixed(1);
         if (got > total) return `手势模型已下载 ${mb(got)} MB · 触摸也能玩`;
         const pct = Math.min(99, Math.round((got / total) * 100));
         return `手势模型 ${mb(got)} / ${mb(total)} MB（${pct}%）· 触摸也能玩`;
@@ -183,7 +171,6 @@ async function loadModelBuffer() {
         controllers.push(controller);
         const res = await fetch(url, { signal: controller.signal });
         if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
-
         const total = Number(res.headers.get('content-length')) || 0;
         progress.set(label, { got: 0, total });
 
@@ -216,9 +203,7 @@ async function loadModelBuffer() {
 
     const maxGot = () => {
         let got = 0;
-        progress.forEach((p) => {
-            got = Math.max(got, p.got);
-        });
+        progress.forEach((p) => { got = Math.max(got, p.got); });
         return got;
     };
 
@@ -236,10 +221,9 @@ async function loadModelBuffer() {
         return startLocal();
     });
 
-    // 慢启动兜底：12 秒还没到 600KB 就别干等了
     const slowStart = new Promise((resolve) => {
         setTimeout(async () => {
-            if (maxGot() >= 600 * 1024) return; // 主源够快，这条不参与竞速
+            if (maxGot() >= 600 * 1024) return;
             resolve(await startLocal());
         }, 12000);
     });
@@ -265,21 +249,26 @@ function disableWebcamUI(message) {
     setStatus(message);
 }
 
+/* ---------------- 识别循环（限频） ---------------- */
+
 function predictWebcam() {
-    // rAF 必须排在最前：一旦 detectForVideo 抛错（video 尚未就绪、GPU 上下文
-    // 丢失、ROI 异常），循环就再也排不上队，手势会在余下的整个会话里静默失效。
     requestAnimationFrame(predictWebcam);
 
-    if (!handLandmarker || video.currentTime === lastVideoTime) return;
+    if (!handLandmarker || !video || video.currentTime === lastVideoTime) return;
+
+    // 限频：每帧都跑推理会拖慢渲染，18fps 足够跟手
+    const minInterval = 1000 / CONFIG.gestures.detectFps;
+    const now = performance.now();
+    if (now - lastDetectAt < minInterval) return;
+    lastDetectAt = now;
     lastVideoTime = video.currentTime;
 
     try {
-        processGestures(handLandmarker.detectForVideo(video, performance.now()));
+        processGestures(handLandmarker.detectForVideo(video, now));
     } catch (err) {
-        // 偶发一帧失败无所谓，下一帧再来；连续失败才值得提醒
         if (++consecutiveErrors === ERROR_LIMIT) {
-            console.warn(`[tree] 手势识别连续 ${ERROR_LIMIT} 帧出错，已降级为鼠标操作`, err);
-            setStatus('手势识别异常 · 鼠标仍可操作');
+            console.warn(`[tree] 手势识别连续 ${ERROR_LIMIT} 帧出错，已降级`, err);
+            setStatus('手势识别异常 · 触摸仍可操作');
         }
         return;
     }
@@ -287,10 +276,11 @@ function predictWebcam() {
     consecutiveErrors = 0;
 }
 
+/* ---------------- 状态机 ---------------- */
+
 /**
- * 用「相对比例」而非绝对像素距离判定手势，
- * 这样手离摄像头远近不同也能稳定识别。
- * 导出是为了能在浏览器控制台里喂合成关键点做回归检查。
+ * 用「相对比例」判定手势，抵消远近差异。
+ * 导出是为了能喂合成关键点做回归检查。
  */
 export function processGestures(result) {
     const g = CONFIG.gestures;
@@ -298,24 +288,22 @@ export function processGestures(result) {
 
     for (const lm of result.landmarks || []) {
         const wrist = lm[0];
-        const middleMCP = lm[9];   // 中指指根
-
-        // 以「手腕→中指指根」为基准长度，抵消远近带来的尺度差异。
-        // 这道门槛必须在写 STATE.hand 之前：手太小说明人离得很远或识别不稳，
-        // 此时的坐标抖得厉害，一旦写进去就会直接甩动 SCATTER 模式下的视角。
+        const middleMCP = lm[9];
         const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
         if (handSize < g.minHandSize) continue;
 
         const finger = (i) => Math.hypot(lm[i].x - wrist.x, lm[i].y - wrist.y) / handSize;
-        const fingers = [finger(8), finger(12), finger(16), finger(20)]; // 食 中 无名 小指
+        const fingers = [finger(8), finger(12), finger(16), finger(20)];
         const extensionRatio = (fingers[0] + fingers[1] + fingers[2] + fingers[3]) / 4;
         const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
 
-        // 「捏 / 指」的两种真实做法：
-        //  1) 拇指食指指尖相碰（pinchRatio 很小），食指是伸出的；
-        //  2) 只伸食指、其余三指蜷起（录像里用户就是这么捏的，pinchRatio 约 1.0）。
-        const thumbIndexPinch = pinchRatio < g.pinchRatio && fingers[0] > 1.45;
-        const pointing = fingers[0] > 1.45 && fingers[1] < 0.95 && fingers[2] < 0.95 && fingers[3] < 0.95;
+        // 捏/指：拇指食指指尖相碰，或只伸食指（用户录像里就是这么做的）
+        const thumbIndexPinch = pinchRatio < g.pinchRatio && fingers[0] > g.pointExtension;
+        const pointing =
+            fingers[0] > g.pointExtension &&
+            fingers[1] < 0.95 &&
+            fingers[2] < 0.95 &&
+            fingers[3] < 0.95;
 
         let gesture = null;
         if (thumbIndexPinch || pointing) gesture = 'FOCUS';
@@ -327,40 +315,96 @@ export function processGestures(result) {
 
     if (!hands.length) {
         STATE.hand.detected = false;
-        setStatus('未检测到手');
+        STATE.hand.hands = 0;
+        // 没手：让树自己慢慢转（main.js 的 updateRotation 会处理），不切状态
+        if (!STATE.statusLocked) setStatus('未检测到手 · 树在自动旋转');
         setDebug('—');
+        resetCandidate();
         return;
     }
 
     STATE.hand.detected = true;
+    STATE.hand.hands = hands.length;
 
-    // 两只手同时在画面里时按优先级取一只：捏照片 > 握拳 > 张开。
-    // 用户常一边手张开、另一边手捏，旧代码只取 MediaPipe 给的第一只手（往往是张开那只）。
+    // 手的位置驱动旋转：取最靠「活跃」的那只手
     const active =
         hands.find((h) => h.gesture === 'FOCUS') ||
         hands.find((h) => h.gesture === 'TREE') ||
         hands.find((h) => h.gesture === 'SCATTER') ||
         hands[0];
 
-    // 取负号做镜像：预览画面用 CSS scaleX(-1) 翻转过（照镜子的直觉），
-    // 而 MediaPipe 给的是未翻转的原始坐标。不翻的话，用户看着预览里手往右移，
-    // 树却往反方向转 —— 画面和操作对不上。
     STATE.hand.x = -(active.middleMCP.x - 0.5) * 2;
     STATE.hand.y = (active.middleMCP.y - 0.5) * 2;
 
     setDebug(
-        `size ${active.handSize.toFixed(3)} · ext ${active.extensionRatio.toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · f ${active.fingers.map((n) => n.toFixed(2)).join('/')} · hands ${hands.length}`
+        `size ${active.handSize.toFixed(3)} · ext ${active.extensionRatio.toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · f ${active.fingers
+            .map((n) => n.toFixed(2))
+            .join('/')} · hands ${hands.length}`
     );
 
-    if (active.gesture === 'FOCUS') {
-        // 走 setMode 统一入口：一张照片都没有时会提示「先选照片」，
-        // 而不是进了 FOCUS 却没有任何东西飞出来
-        if (STATE.mode !== 'FOCUS') setMode('FOCUS');
-    } else if (active.gesture === 'TREE') {
-        if (STATE.mode !== 'TREE') setMode('TREE');
-    } else if (active.gesture === 'SCATTER') {
-        if (STATE.mode !== 'SCATTER') setMode('SCATTER');
+    const wanted = decideMode(hands);
+
+    // 防抖：连续 confirmFrames 帧同一个结论才真正切换
+    if (wanted === candidateMode) candidateFrames++;
+    else {
+        candidateMode = wanted;
+        candidateFrames = 1;
     }
 
-    setStatus(MODE_LABEL[STATE.mode] ?? STATE.mode);
+    if (candidateFrames >= CONFIG.gestures.confirmFrames) {
+        applyMode(wanted);
+        candidateFrames = 0;
+    }
+
+    // 自动播放/手动选形态时状态条有自己的文案，别被手势覆盖
+    if (!STATE.statusLocked) setStatus(MODE_LABEL[STATE.mode] ?? STATE.mode);
+}
+
+function resetCandidate() {
+    candidateMode = null;
+    candidateFrames = 0;
+}
+
+/**
+ * 决定目标形态。
+ * 优先级：FOCUS（捏）> BURST（双手张）> TREE（握拳）> SCATTER（单手张）
+ * 「捏」优先是为了不和「张手炸开」打架；照片放大状态下握拳则退回树。
+ */
+function decideMode(hands) {
+    const pinching = hands.some((h) => h.gesture === 'FOCUS');
+    if (pinching) return 'FOCUS';
+
+    const openHands = hands.filter((h) => h.gesture === 'SCATTER').length;
+    if (openHands >= 2) return 'BURST';
+
+    const fists = hands.filter((h) => h.gesture === 'TREE').length;
+    if (fists >= 1 && openHands === 0) return 'TREE';
+
+    if (openHands >= 1) return 'SCATTER';
+
+    // 没有明确手势：保持现状
+    return STATE.mode;
+}
+
+function applyMode(mode) {
+    if (mode === STATE.mode) return;
+
+    if (mode === 'FOCUS') {
+        // FOCUS 需要一张照片作为目标；没有照片就提示，不要进入空状态
+        setMode('FOCUS');
+        return;
+    }
+
+    if (mode === 'TREE' || mode === 'SCATTER' || mode === 'BURST') {
+        STATE.focusTarget = null;
+        setStateMode(mode);
+        // 手势主动切换形态时，退出自动播放，避免 4 秒后被拽回照片
+        if (mode !== 'FOCUS') stopAutoplayForGesture();
+    }
+}
+
+/** 由 ui.js 注入，避免循环依赖 */
+let stopAutoplayForGesture = () => {};
+export function bindAutoplayStop(fn) {
+    stopAutoplayForGesture = fn;
 }

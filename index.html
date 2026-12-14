@@ -2,23 +2,11 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <!-- viewport-fit=cover + maximum-scale=1：平板/刘海屏铺满安全区，且禁掉双指缩页面（缩放交给 OrbitControls） -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
-    <title>Grand Luxury Tree · 手势控制 3D 圣诞树</title>
-    <meta name="description" content="用手势和照片点亮的 3D 粒子圣诞树，基于 Three.js 与 MediaPipe。">
-    <meta name="theme-color" content="#050d1a">
+    <title>Merry Christmas · 手势圣诞树</title>
+    <meta name="description" content="用照片和手势点亮的 3D 圣诞树：握拳聚树、张手炸开、双手满天、捏手指看照片。Three.js + MediaPipe。">
+    <meta name="theme-color" content="#04070f">
 
-    <!-- 分享到社交平台时的预览卡片 -->
-    <meta property="og:type" content="website">
-    <meta property="og:title" content="Grand Luxury Tree · 手势控制 3D 圣诞树">
-    <meta property="og:description" content="挥挥手就能让这棵粒子圣诞树炸裂成星云，还能把你的照片挂上去。Three.js + MediaPipe，纯前端。">
-    <meta property="og:url" content="https://timo8848.github.io/gesture-Christmas_tree-3d_with_photo/">
-    <meta property="og:image" content="https://timo8848.github.io/gesture-Christmas_tree-3d_with_photo/assets/og-image.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta name="twitter:card" content="summary_large_image">
-
-    <!-- 字体已本地化到 vendor/fonts（见 css/style.css 的 @font-face），无需外网 -->
     <link rel="stylesheet" href="css/style.css">
 
     <script type="importmap">
@@ -33,108 +21,120 @@
 </head>
 <body>
 
+    <!-- 加载遮罩 -->
     <div id="loader">
         <div class="spinner"></div>
         <div class="loader-text">Loading Memories</div>
         <div class="loader-hint" id="loader-hint"></div>
     </div>
 
-    <!--
-        加载兜底：three.js / MediaPipe 走 CDN，国内个别网络会慢到几分钟甚至被拦。
-        Module 加载失败时 js/main.js 根本不会执行，所以这段必须是普通 script。
-    -->
     <script>
         (function () {
             var hint = document.getElementById('loader-hint');
-            var slow = setTimeout(function () {
+            setTimeout(function () {
                 if (hint) hint.textContent = '网络较慢，正在从 CDN 加载 3D 引擎…';
             }, 8000);
-            var stuck = setTimeout(function () {
+            setTimeout(function () {
                 if (!document.getElementById('loader')) return;
                 if (hint) {
                     hint.innerHTML = '加载超过 25 秒，可能是网络问题 —— 换 4G/5G 或稍后重试。<br>（技术细节：cdn.jsdelivr.net 被限速或拦截）';
                 }
-                clearTimeout(slow);
             }, 25000);
-            window.__treeLoaderTimers = [slow, stuck];
         })();
     </script>
 
     <div id="canvas-container"></div>
 
+    <!-- 开始页：拿到那一次用户点击，用来解锁音频 + 摄像头 -->
+    <div id="start-screen">
+        <div class="start-inner">
+            <div class="start-en">MERRY CHRISTMAS</div>
+            <h1 class="start-title">一棵能挂照片的圣诞树</h1>
+            <p class="start-sub">用手势点亮它 · 挂上你自己的照片</p>
+
+            <ul class="start-guide">
+                <li><span>✊</span><b>握拳</b><i>粒子聚成圣诞树</i></li>
+                <li><span>🖐️</span><b>张开手掌</b><i>炸成星云</i></li>
+                <li><span>🙌</span><b>双手张开</b><i>满天飞散</i></li>
+                <li><span>🤏</span><b>捏手指</b><i>看照片</i></li>
+            </ul>
+
+            <button id="start-btn" class="start-btn" type="button">开 始</button>
+            <p class="start-note">点击后开启音乐与摄像头 · 没有摄像头也能用鼠标/触摸玩</p>
+        </div>
+    </div>
+
     <div id="ui-layer">
-        <h1>Merry Christmas</h1>
+        <h1 class="page-title">Merry Christmas</h1>
 
         <div class="controls-wrapper">
             <div class="btn-group">
                 <label class="upload-btn folder-only">
-                    Select Folder
+                    选文件夹
                     <input type="file" id="folder-input" webkitdirectory directory multiple>
                 </label>
-
                 <label class="upload-btn">
-                    Select Files
+                    选照片
                     <input type="file" id="file-input" multiple accept="image/*">
                 </label>
             </div>
+
             <div class="btn-group">
-                <button class="upload-btn" id="save-btn" type="button">Save Image</button>
-                <button class="upload-btn" id="help-btn" type="button">Controls</button>
-                <button class="upload-btn" id="cam-btn" type="button">隐藏摄像头</button>
+                <button class="upload-btn" id="music-btn" type="button">♪ 音乐关</button>
+                <button class="upload-btn" id="music-next" type="button">下一首</button>
+                <span class="music-meta">
+                    <input id="music-vol" class="music-vol" type="range" min="0" max="1" step="0.05" aria-label="音量">
+                    <em id="music-name"></em>
+                </span>
             </div>
-            <!-- 自动循环看图：顺序 / 随机 可切换，不用捏手指 -->
+
             <div class="btn-group">
                 <button class="upload-btn" id="auto-btn" type="button">自动播放</button>
                 <button class="upload-btn" id="order-btn" type="button">顺序播放</button>
             </div>
-            <!-- 触摸设备专用：平板没有 T / S 键，也未必有摄像头，形态得能点出来 -->
+
+            <div class="btn-group">
+                <button class="upload-btn" id="save-btn" type="button">保存图片</button>
+                <button class="upload-btn" id="help-btn" type="button">玩法</button>
+            </div>
+
+            <!-- 触摸设备专用 -->
             <div class="btn-group touch-only">
                 <button class="upload-btn" id="mode-tree" type="button">聚成树</button>
                 <button class="upload-btn" id="mode-scatter" type="button">散开</button>
+                <button class="upload-btn" id="mode-burst" type="button">满天</button>
                 <button class="upload-btn" id="mode-focus" type="button">看照片</button>
             </div>
+
             <p class="hint-text desktop-only">
-                拖拽旋转 · 滚轮缩放<br>
-                H 隐藏界面 · T 聚成树 · S 散开 · D 调试 · C 摄像头 · A 自动播放
+                拖拽旋转 · 滚轮缩放 · H 隐藏界面<br>
+                T 聚树 · S 散开 · B 满天 · A 自动播放 · M 音乐 · N 下一首
             </p>
-            <p class="hint-text touch-only">
-                单指拖拽旋转 · 双指缩放
-            </p>
+            <p class="hint-text touch-only">单指拖拽旋转 · 双指缩放</p>
         </div>
     </div>
 
-    <!-- 首次进入的引导：不讲清楚要做什么手势，用户开了摄像头也只会发愣 -->
+    <!-- 玩法说明 -->
     <div id="onboarding" hidden>
         <div class="onboarding-card">
             <h2>用手势控制这棵树</h2>
             <ul class="gesture-list">
-                <li>
-                    <span class="gesture-emoji">✊</span>
-                    <strong>握拳</strong>
-                    <span>粒子聚合成圣诞树</span>
-                </li>
-                <li>
-                    <span class="gesture-emoji">🖐️</span>
-                    <strong>张开手掌</strong>
-                    <span>炸裂成星云，左右移动手掌转动视角</span>
-                </li>
-                <li>
-                    <span class="gesture-emoji">🤏</span>
-                    <strong>捏合手指</strong>
-                    <span>随机抓一张照片放大到眼前</span>
-                </li>
+                <li><span class="gesture-emoji">✊</span><strong>握拳</strong><span>粒子聚合成圣诞树</span></li>
+                <li><span class="gesture-emoji">🖐️</span><strong>张开手掌</strong><span>炸裂成星云，手左右移动转动视角</span></li>
+                <li><span class="gesture-emoji">🙌</span><strong>双手张开</strong><span>满天飞散，像烟花铺满天空</span></li>
+                <li><span class="gesture-emoji">🤏</span><strong>捏合手指</strong><span>抓一张照片放大到眼前</span></li>
             </ul>
             <p class="onboarding-note">
-                没有摄像头也能玩：<span class="desktop-only">拖拽旋转、滚轮缩放，<kbd>T</kbd> / <kbd>S</kbd> 切换形态。</span><span class="touch-only">单指拖拽旋转、双指缩放，用「聚成树 / 散开 / 看照片」按钮切换形态。</span>
+                没有摄像头也能玩：<span class="desktop-only">拖拽旋转、滚轮缩放，<kbd>T</kbd>/<kbd>S</kbd>/<kbd>B</kbd> 切换形态。</span><span class="touch-only">单指拖拽、双指缩放，底部按钮切换形态。</span>
             </p>
-            <button class="upload-btn onboarding-start" id="onboarding-close" type="button">开始</button>
+            <button class="upload-btn onboarding-start" id="onboarding-close" type="button">知道了</button>
         </div>
     </div>
 
     <div id="webcam-wrapper">
         <video id="webcam" autoplay playsinline muted></video>
         <div id="debug-info">—</div>
-        <div id="status-info">Initializing…</div>
+        <div id="status-info">准备中…</div>
     </div>
 
     <script type="module" src="js/main.js"></script>

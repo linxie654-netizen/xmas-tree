@@ -1,8 +1,8 @@
 /**
- * Three.js 场景搭建：渲染器、相机、灯光、环境贴图、Bloom 后期、鼠标轨道控制。
+ * Three.js 场景：渲染器、相机、灯光、Bloom 后期、轨道控制。
  *
- * 这里导出的 scene / camera / mainGroup 等是 ES Module 的 live binding，
- * 其他模块 import 后拿到的始终是 initScene() 赋值之后的实例。
+ * 灯光设计成「有明暗层次」：顶部星光打亮树梢，正面补光让近处亮，
+ * 背后冷蓝光把远景压暗 —— 避免整屏一片平。
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -18,8 +18,8 @@ export let camera;
 export let renderer;
 export let composer;
 export let controls;
-/** 整棵树（装饰物 + 金尘 + 照片）都挂在这个 group 上，方便整体旋转。 */
 export let mainGroup;
+export let bloomPass = null;
 
 export const clock = new THREE.Clock();
 
@@ -28,17 +28,18 @@ export function initScene() {
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(CONFIG.colors.bg);
-    scene.fog = new THREE.FogExp2(CONFIG.colors.fog, 0.015);
+    scene.fog = new THREE.FogExp2(CONFIG.colors.fog, 0.012);
 
     camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1000);
     camera.position.set(0, 2, CONFIG.camera.z);
     applyFraming();
 
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.render.pixelRatio));
-    renderer.toneMapping = THREE.ReinhardToneMapping;
-    renderer.toneMappingExposure = 2.2;
+    applyPixelRatio();
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(renderer.domElement);
 
     mainGroup = new THREE.Group();
@@ -50,6 +51,8 @@ export function initScene() {
     setupPostProcessing();
 
     window.addEventListener('resize', onResize);
+    // 手机旋转屏幕时 resize 有时晚一帧，补一次
+    window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
 }
 
 function setupEnvironment() {
@@ -59,84 +62,123 @@ function setupEnvironment() {
 }
 
 function setupLights() {
-    scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+    // 环境光压低一点，靠点光/聚光造层次
+    scene.add(new THREE.AmbientLight(0x8899cc, 0.35));
 
-    const innerLight = new THREE.PointLight(0xffaa00, 2, 20);
-    innerLight.position.set(0, 5, 0);
+    // 树内部暖光：从树心往外透，让树叶有内发光感
+    const innerLight = new THREE.PointLight(0xffb14d, 42, 26, 2);
+    innerLight.position.set(0, 1.5, 0);
     mainGroup.add(innerLight);
 
-    const spotGold = new THREE.SpotLight(0xffcc66, 1200);
-    spotGold.position.set(30, 40, 40);
-    spotGold.angle = 0.5;
-    spotGold.penumbra = 0.5;
-    scene.add(spotGold);
+    // 树顶星光
+    const starLight = new THREE.PointLight(0xfff0b0, 55, 34, 2);
+    starLight.position.set(0, CONFIG.particles.treeHeight / 2 + 1.5, 0);
+    mainGroup.add(starLight);
 
-    // 蓝色背光，营造月光感
-    const spotBlue = new THREE.SpotLight(0x6688ff, 800);
-    spotBlue.position.set(-30, 20, -30);
-    scene.add(spotBlue);
+    // 主光：右上前方，打亮近处
+    const key = new THREE.SpotLight(0xffe2b0, 900, 120, 0.72, 0.55, 1.6);
+    key.position.set(26, 34, 30);
+    scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xffeebb, 0.8);
-    fill.position.set(0, 0, 50);
+    // 冷蓝背光：把远处压暗，制造纵深
+    const rim = new THREE.SpotLight(0x4a7bff, 420, 140, 0.9, 0.7, 1.4);
+    rim.position.set(-28, 14, -34);
+    scene.add(rim);
+
+    // 正面极弱补光，避免正面死黑
+    const fill = new THREE.DirectionalLight(0xbcd0ff, 0.28);
+    fill.position.set(0, 6, 40);
     scene.add(fill);
 }
 
-/**
- * 鼠标 / 触摸控制。
- * 之前的版本 import 了 OrbitControls 却从未实例化，所以没有摄像头时整个项目是不能交互的。
- */
 function setupControls() {
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.07;
     controls.enablePan = false;
     controls.minDistance = CONFIG.camera.minDistance;
     controls.maxDistance = CONFIG.camera.maxDistance;
-    controls.target.set(0, 2, 0);
+    controls.minPolarAngle = Math.PI * 0.16;
+    controls.maxPolarAngle = Math.PI * 0.62;
+    // 竖屏时底部有按钮栏，把注视点抬高一点，树就不会被压在按钮下面
+    controls.target.set(0, isPortraitNarrow() ? 4.5 : 2, 0);
+    controls.rotateSpeed = 0.75;
 
-    // 用户拖拽时暂停树的自转，松手后恢复，避免两种旋转叠加导致晕眩。
     controls.addEventListener('start', () => { STATE.userControllingCamera = true; });
     controls.addEventListener('end', () => { STATE.userControllingCamera = false; });
 
     controls.update();
 }
 
-function setupPostProcessing() {
-    // Bloom 在所有档位都保留：这套「香槟金辉光」是项目的整个视觉基调，
-    // 关掉之后画面会立刻发灰发平。它的开销主要跟分辨率走，
-    // 所以低配档是靠降 pixelRatio 和粒子数来省，而不是砍掉辉光。
-    const bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(window.innerWidth, window.innerHeight),
-        1.5, 0.4, 0.85
-    );
-    bloomPass.threshold = 0.65;
-    bloomPass.strength = 0.5;
-    bloomPass.radius = 0.4;
+function isPortraitNarrow() {
+    return window.innerWidth <= 820 && window.innerHeight > window.innerWidth;
+}
 
+function setupPostProcessing() {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
+
+    if (CONFIG.render.bloom === false) {
+        bloomPass = null;
+        return;
+    }
+
+    bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        CONFIG.bloom.strength,
+        CONFIG.bloom.radius,
+        CONFIG.bloom.threshold
+    );
     composer.addPass(bloomPass);
 }
 
+/** 低配设备可以运行时关掉 Bloom（perf.js 会调）。 */
+export function setBloomEnabled(enabled) {
+    if (enabled && !bloomPass) {
+        bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            CONFIG.bloom.strength,
+            CONFIG.bloom.radius,
+            CONFIG.bloom.threshold
+        );
+        composer.addPass(bloomPass);
+    } else if (!enabled && bloomPass) {
+        composer.removePass(bloomPass);
+        bloomPass.dispose();
+        bloomPass = null;
+    }
+    CONFIG.render.bloom = enabled;
+}
+
+/** devicePixelRatio 设上限，手机别拉满（性能杀手）。 */
+export function applyPixelRatio() {
+    const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.render.pixelRatio || 1, CONFIG.render.maxPixelRatio);
+    renderer.setPixelRatio(dpr);
+    if (composer) composer.setPixelRatio(dpr);
+}
+
 function onResize() {
+    if (!camera) return;
     camera.aspect = window.innerWidth / window.innerHeight;
     applyFraming();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    composer.setSize(window.innerWidth, window.innerHeight);
+    if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+    if (bloomPass) bloomPass.setSize(window.innerWidth, window.innerHeight);
+    // 旋转手机后注视点也要跟着调整，否则树会跑到按钮后面
+    if (controls) controls.target.set(0, isPortraitNarrow() ? 4.5 : 2, 0);
 }
 
 /**
- * 取景适配（平板的核心问题）。
- *
- * 相机固定 z=50、FOV 42° 时，可见高度约 38 个单位、可见宽度 = 38 × 宽高比：
- * 横屏 1.6 → 61 宽（树很空），竖屏 0.5 → 19 宽（两侧照片直接被切掉）。
- * 所以按宽高比反推 FOV：竖屏给更大 FOV 换宽度，横屏回到 30° 左右让树占满屏幕。
- * 只动 FOV、不动相机位置，所以 OrbitControls 的缩放/旋转行为完全不变。
+ * 取景适配：竖屏按宽度算、横屏按高度算，取更"退"的那个。
+ * 只改 FOV 不动相机位置，OrbitControls 的缩放/旋转行为完全不变。
  */
 function applyFraming() {
     const { fitWidth, fitHeight, minFov, maxFov, z } = CONFIG.camera;
     const aspect = camera.aspect;
-    const byHeight = 2 * Math.atan(fitHeight / 2 / z);
+    // 竖屏手机上底部有一排按钮（约占 32% 高度），取景要额外让出这部分空间，
+    // 否则树根和礼物盒会被按钮压住。
+    const bottomReserve = isPortraitNarrow() ? 1.42 : 1;
+    const byHeight = 2 * Math.atan((fitHeight * bottomReserve) / 2 / z);
     const byWidth = 2 * Math.atan(fitWidth / 2 / (z * aspect));
     const deg = THREE.MathUtils.radToDeg(Math.max(byHeight, byWidth));
     camera.fov = THREE.MathUtils.clamp(deg, minFov, maxFov);
