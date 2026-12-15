@@ -877,6 +877,35 @@ input[type='file'] {
     justify-content: flex-end;
 }
 
+/* ============ 场景全屏（圣诞树占满屏幕） ============ */
+
+/* 全屏时隐藏光标（静止 2.2 秒后） */
+body.scene-fullscreen.cursor-idle,
+body.scene-fullscreen.cursor-idle * {
+    cursor: none !important;
+}
+
+/* 全屏时去掉滚动条 */
+body.scene-fullscreen {
+    overflow: hidden;
+}
+
+/* 全屏时画布撑满视口 */
+body.scene-fullscreen #canvas-container {
+    position: fixed;
+    inset: 0;
+}
+
+/* 全屏时面板稍微透明一点，别挡树 */
+body.scene-fullscreen .controls-wrapper {
+    opacity: 0.92;
+}
+
+/* 全屏时顶部留白收紧 */
+body.scene-fullscreen #ui-layer {
+    padding-top: calc(24px + env(safe-area-inset-top, 0px));
+}
+
 /* ============ 沉浸式全屏照片播放器 ============ */
 
 #fs-player {
