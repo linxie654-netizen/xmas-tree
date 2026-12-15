@@ -334,3 +334,29 @@ export function downgradeQuality() {
     CONFIG.activeQuality = next;
     return next;
 }
+/**
+ * 运行时升档：帧率恢复后把画质提回来。
+ *
+ * 之前只有 downgradeQuality，降了就回不去 ——
+ * 用户反馈「点进去很好看，过一会变暗」，这就是原因之一。
+ */
+export function upgradeQuality() {
+    const order = ['low', 'medium', 'high'];
+    const idx = order.indexOf(CONFIG.activeQuality);
+    if (idx < 0 || idx >= order.length - 1) return null;
+
+    const next = order[idx + 1];
+    const q = CONFIG.quality[next];
+    Object.assign(CONFIG.particles, {
+        foliage: q.foliage,
+        lights: q.lights,
+        ornaments: q.ornaments,
+        glow: q.glow,
+        dust: q.dust,
+        stars: q.stars,
+        meteors: q.meteors,
+    });
+    Object.assign(CONFIG.render, { pixelRatio: q.pixelRatio, bloom: q.bloom });
+    CONFIG.activeQuality = next;
+    return next;
+}
