@@ -23,8 +23,20 @@ let groundGlow = null;
 let groundReflection = null;
 let giftGroup = null;
 
-/** 星星在散开时的目标位置（视觉中心偏上） */
-const STAR_HOME = new THREE.Vector3(0, CONFIG.particles.treeHeight / 2 + 1.8, 0);
+/**
+ * 星星位置。
+ *
+ * 关键：必须和树尖拉开距离，同时不能撞到顶部标题。
+ *
+ * 树高 24，树尖在 y = 12；螺旋顶端到 t=0.90 约 y = 10.8。
+ * 星星下尖角 = STAR_HOME.y - 1.72×1.45 ≈ STAR_HOME.y - 2.5
+ *
+ * 取 +2.6（y = 14.6）：
+ *  - 下尖角在 y ≈ 12.1，和树尖（12）留出 0.1 空隙（视觉上紧邻但不相碰）
+ *  - 上尖角在 y ≈ 17.1，仍在标题下方，不会重叠
+ */
+const STAR_GAP = 2.6;
+const STAR_HOME = new THREE.Vector3(0, CONFIG.particles.treeHeight / 2 + STAR_GAP, 0);
 
 export function createTree() {
     initParticleSystem(mainGroup);
@@ -41,8 +53,8 @@ function createStar() {
     // ---- 真实五角星几何 ----
     const shape = new THREE.Shape();
     const points = 5;
-    const outer = 1.55;
-    const inner = 0.65;
+    const outer = 1.72;
+    const inner = 0.72;
     for (let i = 0; i < points * 2; i++) {
         const angle = (i * Math.PI) / points + Math.PI / 2;
         const r = i % 2 === 0 ? outer : inner;
@@ -54,20 +66,21 @@ function createStar() {
     shape.closePath();
 
     const geometry = new THREE.ExtrudeGeometry(shape, {
-        depth: 0.42,
+        depth: 0.5,
         bevelEnabled: true,
-        bevelThickness: 0.14,
-        bevelSize: 0.14,
+        bevelThickness: 0.16,
+        bevelSize: 0.16,
         bevelSegments: 3,
     });
     geometry.center();
 
     /**
-     * 五角星材质。
+     * 五角星材质：饱和金黄 + 自发光感。
      *
-     * 关键：不能用接近纯白（0xfffbe8）—— 加色混合下会和光晕叠加，
-     * 直接过曝成一片白团，星星的尖角完全看不见。
-     * 用饱和金黄，亮度留出余量，形状才清晰。
+     * 颜色选择说明：
+     *  - 0xffd24a 是标准金黄，足够亮但不过曝
+     *  - 用 Basic 材质（不受灯光影响，任何角度都亮）
+     *  - toneMapped: false 保留原始色彩，不被 ACES 压暗
      */
     const material = new THREE.MeshBasicMaterial({
         color: 0xffd24a,
@@ -76,43 +89,49 @@ function createStar() {
 
     star = new THREE.Mesh(geometry, material);
     star.position.copy(STAR_HOME);
-    star.scale.setScalar(1.35);
+    star.scale.setScalar(1.45);
     star.renderOrder = 999;
     material.depthTest = false;
     mainGroup.add(star);
 
     const theme = currentTheme();
 
-    // ---- 内层光晕（压低不透明度，避免盖掉星星本体）----
+    /**
+     * 内层光晕：紧贴星星轮廓。
+     *
+     * 关键修正：之前 scale 15，光晕半径比星星本身大 7 倍，
+     * 直接糊住了树尖上半段（这是「上半段发白」的真正元凶）。
+     * 现在收到 6.5，只是星星周围一圈柔光。
+     */
     starGlow = new THREE.Sprite(
         new THREE.SpriteMaterial({
             map: makeGlowTexture(),
-            color: theme.light,
+            color: 0xffd76a,          // 金黄，不是主题白
             transparent: true,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             depthTest: false,
-            opacity: 0.55,
+            opacity: 0.6,
         })
     );
-    starGlow.scale.setScalar(15);
+    starGlow.scale.setScalar(6.5);
     starGlow.position.copy(STAR_HOME);
     starGlow.renderOrder = 998;
     mainGroup.add(starGlow);
 
-    // ---- 外层光环（更淡更大）----
+    // ---- 外层光环：更大的柔和光晕，很淡 ----
     starHalo = new THREE.Sprite(
         new THREE.SpriteMaterial({
             map: makeGlowTexture(),
-            color: theme.light,
+            color: 0xffc93c,
             transparent: true,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             depthTest: false,
-            opacity: 0.2,
+            opacity: 0.16,
         })
     );
-    starHalo.scale.setScalar(34);
+    starHalo.scale.setScalar(15);
     starHalo.position.copy(STAR_HOME);
     starHalo.renderOrder = 997;
     mainGroup.add(starHalo);
@@ -243,17 +262,17 @@ export function updateStar(dt, morph = 0) {
     // ---- 呼吸 + 螺旋增强 ----
     const breathe = 1 + 0.14 * Math.sin(t * 1.8);
     // 散开时略微缩小（避免抢走标题的视觉空间）
-    const scaleBase = 1.35 * (1 - morph * 0.22);
+    const scaleBase = 1.45 * (1 - morph * 0.22);
     star.scale.setScalar(scaleBase * breathe * (1 + starBoost * 0.15));
 
     if (starGlow) {
-        starGlow.scale.setScalar(15 * (1 + 0.12 * Math.sin(t * 1.5)) * (1 + starBoost * 0.25) * (1 - morph * 0.25));
-        // 不透明度压低，避免和星星本体叠加过曝
-        starGlow.material.opacity = 0.5 + 0.1 * Math.sin(t * 1.5);
+        // 光晕跟着星星大小走，半径控制在星星的 4 倍以内，不糊树尖
+        starGlow.scale.setScalar(6.5 * (1 + 0.1 * Math.sin(t * 1.5)) * (1 + starBoost * 0.2) * (1 - morph * 0.25));
+        starGlow.material.opacity = 0.55 + 0.1 * Math.sin(t * 1.5);
     }
     if (starHalo) {
-        starHalo.scale.setScalar(34 * (1 + 0.16 * Math.sin(t * 0.9 + 1)) * (1 + starBoost * 0.2) * (1 - morph * 0.3));
-        starHalo.material.opacity = (0.18 + 0.08 * Math.sin(t * 0.9 + 1)) * (1 - morph * 0.3);
+        starHalo.scale.setScalar(15 * (1 + 0.12 * Math.sin(t * 0.9 + 1)) * (1 + starBoost * 0.18) * (1 - morph * 0.3));
+        starHalo.material.opacity = (0.15 + 0.06 * Math.sin(t * 0.9 + 1)) * (1 - morph * 0.3);
     }
     if (starOrbit) {
         starOrbit.material.uniforms.uTime.value = t;
