@@ -725,3 +725,168 @@ input[type='file'] {
     .controls-wrapper { gap: 4px; }
     .hint-text.touch-only { display: none; }
 }
+
+/* ============ 全屏照片播放器 ============ */
+#fs-player {
+    position: fixed;
+    inset: 0;
+    z-index: 9000;
+    background: #000;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+}
+
+#fs-player.visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 0.5s ease, visibility 0s;
+}
+
+/* 两个图层交替显示，实现无白闪的淡入淡出 */
+.fs-layer {
+    position: absolute;
+    inset: 0;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: contain;   /* 保持比例，绝不拉伸 */
+    will-change: opacity, transform;
+    opacity: 0;
+}
+
+/* 照片四周柔和暗角，电影感 */
+.fs-layer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 42%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+/* 切换时的柔光 */
+.fs-flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at 50% 50%, rgba(255, 236, 190, 0.5), transparent 62%);
+    mix-blend-mode: screen;
+}
+
+.fs-topbar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) 16px
+        calc(20px + env(safe-area-inset-left, 0px));
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent);
+    z-index: 3;
+}
+
+.fs-counter {
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 13px;
+    letter-spacing: 2px;
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.fs-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.42);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: all 0.2s ease;
+}
+
+.fs-btn:hover {
+    background: rgba(255, 255, 255, 0.9);
+    color: #10130a;
+    border-color: transparent;
+}
+
+.fs-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 52px;
+    height: 52px;
+    font-size: 26px;
+    z-index: 3;
+    opacity: 0.5;
+}
+
+.fs-nav:hover { opacity: 1; }
+.fs-prev { left: calc(20px + env(safe-area-inset-left, 0px)); }
+.fs-next { right: calc(20px + env(safe-area-inset-right, 0px)); }
+
+.fs-bottombar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 22px calc(20px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px))
+        calc(20px + env(safe-area-inset-left, 0px));
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.6), transparent);
+    z-index: 3;
+    pointer-events: none;
+}
+
+.fs-caption {
+    font-size: 14px;
+    letter-spacing: 1px;
+    color: rgba(255, 255, 255, 0.82);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+    max-width: 80vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fs-tip {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.4);
+    letter-spacing: 0.5px;
+}
+
+/* 暂停状态 */
+#fs-player.paused .fs-layer { filter: brightness(0.62); }
+#fs-player.paused .fs-caption::after {
+    content: ' · 已暂停';
+    color: rgba(255, 214, 102, 0.9);
+}
+
+/* 全屏播放时隐藏主界面 */
+body.fs-playing #ui-layer,
+body.fs-playing #webcam-wrapper,
+body.fs-playing #start-screen {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+@media (max-width: 820px) {
+    .fs-nav { width: 42px; height: 42px; font-size: 22px; opacity: 0.65; }
+    .fs-tip { display: none; }
+    .fs-caption { font-size: 12px; }
+}
