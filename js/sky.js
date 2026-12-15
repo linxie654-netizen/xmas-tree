@@ -265,9 +265,14 @@ const meteorVertex = /* glsl */ `
         vAlpha = aAlpha;
         vBright = aBright;
 
-        // 头部大、尾部细
-        float size = mix(0.55, 1.0, aAlpha) * aSize * aBright;
-        gl_PointSize = clamp(size * uPixelRatio * (300.0 / max(1.0, -mv.z)), 1.0, 26.0);
+        /**
+         * 头部大、尾部细。
+         *
+         * 让尾部非常小（0.08 倍），配合 40 个点和柔和的 alpha 衰减，
+         * 视觉上连成一条细光带，而不是一串圆点。
+         */
+        float size = mix(0.08, 1.0, pow(aAlpha, 0.55)) * aSize * aBright;
+        gl_PointSize = clamp(size * uPixelRatio * (300.0 / max(1.0, -mv.z)), 1.0, 22.0);
     }
 `;
 
@@ -283,15 +288,20 @@ const meteorFragment = /* glsl */ `
         float core = smoothstep(0.5, 0.0, d);
         // 头部偏白，中段金色，尾部渐隐
         vec3 headCol = vec3(1.0, 0.99, 0.95);
-        vec3 tailCol = vec3(1.0, 0.78, 0.42);
+        vec3 tailCol = vec3(1.0, 0.72, 0.36);
         vec3 col = mix(tailCol, headCol, vAlpha);
 
-        float alpha = pow(core, 1.5) * vAlpha * vBright;
+        /**
+         * 尾部用更柔的衰减（pow 1.2 而不是 1.5），
+         * 让点与点之间的重叠更自然，看起来是连续的光尾。
+         */
+        float alpha = pow(core, 1.2) * vAlpha * vBright;
         gl_FragColor = vec4(col * (0.8 + 1.7 * core), alpha);
     }
 `;
 
-const TRAIL_LEN = 28;
+/** 拖尾点数：越多越连续（40 点 × 26 条 = 1040 个顶点，开销可忽略） */
+const TRAIL_LEN = 40;
 const METEOR_TINTS = [
     [1.0, 0.92, 0.72],  // 金
     [1.0, 1.0, 1.0],    // 银白
@@ -352,19 +362,20 @@ class Meteor {
 
         // 三层景深：远（慢、暗、小）/ 中 / 近（快、亮、大）
         const r = Math.random();
-        this.depth = r < 0.45 ? 0 : r < 0.8 ? 1 : 2;
-        const depthSpeed = [0.65, 1.0, 1.55][this.depth];
-        const depthBright = [0.55, 0.85, 1.15][this.depth];
-        const depthSize = [1.8, 2.6, 3.6][this.depth];
+        this.depth = r < 0.4 ? 0 : r < 0.75 ? 1 : 2;
+        const depthSpeed = [0.7, 1.05, 1.6][this.depth];
+        const depthBright = [0.7, 1.0, 1.3][this.depth];
+        const depthSize = [2.6, 3.6, 5.0][this.depth];
 
         // 偶发「大型流星」：又亮又长又快
-        const isBig = Math.random() < 0.18 + intensity * 0.12;
+        const isBig = Math.random() < 0.22 + intensity * 0.14;
 
         this.speed = (34 + Math.random() * 48) * depthSpeed * (1 + intensity * 0.35) * (isBig ? 2.0 : 1);
-        this.length = (10 + Math.random() * 16) * (1 + intensity * 0.5) * (isBig ? 2.2 : 1);
-        this.brightness = (0.9 + Math.random() * 0.6) * depthBright * (isBig ? 2.1 : 1);
+        // 拖尾更长，看起来才像流星而不是小亮点
+        this.length = (16 + Math.random() * 22) * (1 + intensity * 0.55) * (isBig ? 2.3 : 1);
+        this.brightness = (1.1 + Math.random() * 0.7) * depthBright * (isBig ? 2.2 : 1);
         this.size = depthSize * (isBig ? 1.5 : 1);
-        this.life = 1.1 + Math.random() * 1.1 + (isBig ? 0.5 : 0);
+        this.life = 1.2 + Math.random() * 1.2 + (isBig ? 0.6 : 0);
         this.age = 0;
         this.active = true;
 
@@ -529,16 +540,29 @@ export function updateSky(time, dt, pixelRatio, morph = 0) {
 
     nextMeteorAt -= dt;
     if (nextMeteorAt <= 0) {
-        // 找池里空闲的一条，不 new
-        const idle = meteorSys.pool.find((m) => !m.active);
-        if (idle) idle.reset(intensity);
+        /**
+         * 一次可能放多条：树状态偶尔来 1~2 条，散开状态成片来。
+         * 池子里有多少空闲就放多少，不 new。
+         */
+        const burst = intensity > 0.4
+            ? 1 + Math.floor(Math.random() * 3)   // 散开：1~3 条一起
+            : Math.random() < 0.35 ? 2 : 1;       // 树状态：偶尔两条
+
+        let spawned = 0;
+        for (let k = 0; k < burst; k++) {
+            const idle = meteorSys.pool.find((m) => !m.active);
+            if (!idle) break;
+            idle.reset(intensity);
+            spawned++;
+        }
 
         /**
-         * 生成间隔：成型模式 1.2~3.5 秒（不喧宾夺主），
-         * 散开模式 0.25~0.9 秒（密集流星雨）。
+         * 生成间隔：
+         *  - 成型模式 0.35~1.1 秒（背景一直有流星划过，但不抢戏）
+         *  - 散开模式 0.08~0.35 秒（密集流星雨）
          */
-        const baseMin = 1.2 - intensity * 0.95;
-        const baseMax = 3.5 - intensity * 2.6;
+        const baseMin = 0.35 - intensity * 0.27;
+        const baseMax = 1.1 - intensity * 0.75;
         nextMeteorAt = baseMin + Math.random() * (baseMax - baseMin);
     }
 
