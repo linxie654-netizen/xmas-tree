@@ -160,11 +160,32 @@ export function applyPixelRatio() {
 
 export function onResize() {
     if (!camera) return;
-    camera.aspect = window.innerWidth / window.innerHeight;
+
+    /**
+     * 尺寸来源优先级：
+     *  1. canvas 容器（全屏时它才是真实可视区域）
+     *  2. window.innerWidth/innerHeight
+     *
+     * 全屏切换时 window 尺寸和容器尺寸可能不同步，
+     * 只读 window 会导致「全屏后画面跟原来一样」。
+     */
+    const container = document.getElementById('canvas-container');
+    let w = window.innerWidth;
+    let h = window.innerHeight;
+    if (container) {
+        const r = container.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+            w = Math.round(r.width);
+            h = Math.round(r.height);
+        }
+    }
+
+    camera.aspect = w / h;
     applyFraming();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    if (composer) composer.setSize(window.innerWidth, window.innerHeight);
-    if (bloomPass) bloomPass.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(w, h);
+    if (composer) composer.setSize(w, h);
+    if (bloomPass) bloomPass.setSize(w, h);
+
     // 旋转手机后注视点也要跟着调整，否则树会跑到按钮后面
     if (controls) controls.target.set(0, isPortraitNarrow() ? 4.5 : 2, 0);
 }
