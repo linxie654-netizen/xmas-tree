@@ -179,7 +179,7 @@ export function addPhotoToScene(texture, name = '', url = '') {
          * 所以把照片本身调亮 1.5 倍，抵消粒子叠加带来的灰雾，
          * 视觉上恢复原本的颜色。
          */
-        color: new THREE.Color(1.5, 1.5, 1.5),
+        color: new THREE.Color(1.9, 1.9, 1.9),
     });
     const photo = new THREE.Mesh(PHOTO_GEO, photoMat);
     photo.scale.set(photoW, photoH, 1);
