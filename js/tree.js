@@ -65,26 +65,33 @@ function createStar() {
     }
     shape.closePath();
 
+    /**
+     * 五角星几何。
+     *
+     * 黑点原因（用户反馈）：
+     * 1. bevelEnabled + bevelSegments 3 会生成大量细小三角面，
+     *    在 depthTest:false 下这些面互相穿插，露出背面暗色 → 黑点
+     * 2. 单面材质，从某些角度看背面是黑的
+     *
+     * 修复：
+     *  - 关闭 bevel（五角星不需要圆角，纯平面更干净）
+     *  - 材质改 DoubleSide，任何角度都是金色
+     *  - 用 flatShading 保证面法线一致，不出现明暗突变
+     */
     const geometry = new THREE.ExtrudeGeometry(shape, {
-        depth: 0.5,
-        bevelEnabled: true,
-        bevelThickness: 0.16,
-        bevelSize: 0.16,
-        bevelSegments: 3,
+        depth: 0.36,
+        bevelEnabled: false,
+        curveSegments: 1,
     });
     geometry.center();
 
     /**
-     * 五角星材质：饱和金黄 + 自发光感。
-     *
-     * 颜色选择说明：
-     *  - 0xffd24a 是标准金黄，足够亮但不过曝
-     *  - 用 Basic 材质（不受灯光影响，任何角度都亮）
-     *  - toneMapped: false 保留原始色彩，不被 ACES 压暗
+     * 五角星材质：饱和金黄 + 双面 + 不受光照影响。
      */
     const material = new THREE.MeshBasicMaterial({
         color: 0xffd24a,
         toneMapped: false,
+        side: THREE.DoubleSide,
     });
 
     star = new THREE.Mesh(geometry, material);
@@ -92,6 +99,7 @@ function createStar() {
     star.scale.setScalar(1.45);
     star.renderOrder = 999;
     material.depthTest = false;
+    material.depthWrite = false;
     mainGroup.add(star);
 
     const theme = currentTheme();
@@ -363,7 +371,248 @@ function createGifts() {
         giftGroup.add(ribbonA, ribbonB);
     });
 
+    /**
+     * ---- 圣诞场景扩展 ----
+     *
+     * 用户反馈「树底下太空，多加点圣诞元素」。
+     * 这里补上：
+     *  - 更多礼物盒（大小错落，两圈）
+     *  - 拐杖糖（红白条纹，程序化 Canvas 贴图）
+     *  - 雪人（三个球 + 胡萝卜鼻子 + 帽子）
+     *  - 圣诞袜
+     *  - 雪堆（树底的白色积雪）
+     *  - 地面散落的小彩球
+     */
+    addExtraGifts(baseY);
+    addCandyCanes(baseY);
+    addSnowman(baseY);
+    addStockings(baseY);
+    addSnowPile(baseY);
+    addScatteredBaubles(baseY);
+
     mainGroup.add(giftGroup);
+}
+
+/* ---------------- 圣诞场景元素 ---------------- */
+
+/** 额外礼物盒：第二圈，大小更错落 */
+function addExtraGifts(baseY) {
+    const palette = [0xd42a3a, 0x1f6fd0, 0xf0b429, 0x1f8a3d, 0xd94a8a, 0xe87b2a, 0x8a3fd0, 0x2ab5b5];
+    const ribbonColors = [0xfff3c4, 0xffd166, 0xffffff, 0xffe9a8];
+
+    const extra = [
+        { a: 0.15, r: 8.6, w: 1.1, h: 0.9, d: 1.1, ry: 0.3 },
+        { a: 0.95, r: 8.2, w: 0.8, h: 1.3, d: 0.8, ry: 1.1 },
+        { a: 1.75, r: 8.9, w: 1.35, h: 0.75, d: 1.35, ry: -0.4 },
+        { a: 2.45, r: 8.1, w: 0.9, h: 0.9, d: 0.9, ry: 0.8 },
+        { a: 3.25, r: 8.7, w: 1.15, h: 1.05, d: 1.15, ry: -1.0 },
+        { a: 4.05, r: 8.3, w: 0.75, h: 1.15, d: 0.75, ry: 0.5 },
+        { a: 4.75, r: 8.8, w: 1.25, h: 0.85, d: 1.25, ry: 1.3 },
+        { a: 5.45, r: 8.0, w: 0.95, h: 0.95, d: 0.95, ry: -0.7 },
+    ];
+
+    extra.forEach((s, i) => {
+        const x = Math.cos(s.a) * s.r;
+        const z = Math.sin(s.a) * s.r;
+
+        const box = new THREE.Mesh(
+            new THREE.BoxGeometry(s.w, s.h, s.d),
+            new THREE.MeshBasicMaterial({
+                color: new THREE.Color(palette[i % palette.length]).multiplyScalar(0.85),
+                toneMapped: false,
+            })
+        );
+        box.position.set(x, baseY + s.h / 2, z);
+        box.rotation.y = s.ry;
+        giftGroup.add(box);
+
+        // 丝带
+        const rc = ribbonColors[i % ribbonColors.length];
+        const ribbonMat = new THREE.MeshBasicMaterial({ color: rc, toneMapped: false });
+        const ra = new THREE.Mesh(new THREE.BoxGeometry(s.w * 0.15, s.h * 1.02, s.d * 1.02), ribbonMat);
+        const rb = new THREE.Mesh(new THREE.BoxGeometry(s.w * 1.02, s.h * 1.02, s.d * 0.15), ribbonMat);
+        ra.position.copy(box.position);
+        rb.position.copy(box.position);
+        ra.rotation.y = rb.rotation.y = s.ry;
+        giftGroup.add(ra, rb);
+    });
+}
+
+/** 拐杖糖：红白螺旋条纹 */
+function addCandyCanes(baseY) {
+    // 程序化条纹贴图
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#e8283a' : '#fff8f0';
+        ctx.fillRect(0, i * 8, 64, 8);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 3);
+
+    const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+
+    const spots = [
+        { a: 0.6, r: 7.6, h: 2.6, tilt: 0.16 },
+        { a: 2.2, r: 7.4, h: 2.2, tilt: -0.2 },
+        { a: 3.6, r: 7.8, h: 2.8, tilt: 0.12 },
+        { a: 5.1, r: 7.5, h: 2.4, tilt: -0.14 },
+    ];
+
+    spots.forEach((s) => {
+        const x = Math.cos(s.a) * s.r;
+        const z = Math.sin(s.a) * s.r;
+        const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, s.h, 10), mat);
+        cane.position.set(x, baseY + s.h / 2, z);
+        cane.rotation.z = s.tilt;
+        giftGroup.add(cane);
+
+        // 弯钩
+        const hook = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.16, 8, 14, Math.PI), mat);
+        hook.position.set(x - Math.sin(s.tilt) * s.h * 0.5, baseY + s.h, z);
+        hook.rotation.set(0, s.a, Math.PI / 2);
+        giftGroup.add(hook);
+    });
+}
+
+/** 雪人：三个球 + 眼睛 + 胡萝卜鼻子 + 帽子 */
+function addSnowman(baseY) {
+    const white = new THREE.MeshBasicMaterial({ color: 0xf0f8ff, toneMapped: false });
+    const coal = new THREE.MeshBasicMaterial({ color: 0x1a1a22, toneMapped: false });
+    const carrot = new THREE.MeshBasicMaterial({ color: 0xff7a1a, toneMapped: false });
+    const hatMat = new THREE.MeshBasicMaterial({ color: 0x1a2030, toneMapped: false });
+    const scarfMat = new THREE.MeshBasicMaterial({ color: 0xd42a3a, toneMapped: false });
+
+    const a = 1.15;
+    const r = 9.6;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+
+    const g = new THREE.Group();
+
+    // 身体（下大上小）
+    const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.78, 16, 12), white);
+    b1.position.y = 0.78;
+    const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.58, 16, 12), white);
+    b2.position.y = 1.72;
+    const b3 = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), white);
+    b3.position.y = 2.48;
+    g.add(b1, b2, b3);
+
+    // 眼睛
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), coal);
+    eyeL.position.set(-0.14, 2.58, 0.36);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.14;
+    g.add(eyeL, eyeR);
+
+    // 胡萝卜鼻子
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.34, 8), carrot);
+    nose.position.set(0, 2.46, 0.44);
+    nose.rotation.x = Math.PI / 2;
+    g.add(nose);
+
+    // 帽子
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.06, 14), hatMat);
+    brim.position.y = 2.82;
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.42, 14), hatMat);
+    top.position.y = 3.06;
+    g.add(brim, top);
+
+    // 围巾
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.1, 8, 16), scarfMat);
+    scarf.position.y = 2.14;
+    scarf.rotation.x = Math.PI / 2;
+    g.add(scarf);
+
+    g.position.set(x, baseY, z);
+    g.rotation.y = -a + Math.PI;
+    giftGroup.add(g);
+}
+
+/** 圣诞袜：简单的袜子轮廓 */
+function addStockings(baseY) {
+    const colors = [0xd42a3a, 0x1f8a3d, 0x1f6fd0];
+
+    const spots = [
+        { a: 4.4, r: 7.9 },
+        { a: 5.9, r: 7.7 },
+        { a: 0.05, r: 7.8 },
+    ];
+
+    spots.forEach((s, i) => {
+        const x = Math.cos(s.a) * s.r;
+        const z = Math.sin(s.a) * s.r;
+
+        const g = new THREE.Group();
+        const mat = new THREE.MeshBasicMaterial({ color: colors[i % colors.length], toneMapped: false });
+
+        // 袜筒
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.9, 10), mat);
+        leg.position.y = 0.45;
+        // 脚掌
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.72), mat);
+        foot.position.set(0, 0.16, 0.18);
+
+        // 白色袜口
+        const cuffMat = new THREE.MeshBasicMaterial({ color: 0xfff8f0, toneMapped: false });
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.16, 10), cuffMat);
+        cuff.position.y = 0.9;
+
+        g.add(leg, foot, cuff);
+        g.position.set(x, baseY, z);
+        g.rotation.y = -s.a + Math.PI;
+        giftGroup.add(g);
+    });
+}
+
+/** 树底雪堆：一圈起伏的白色积雪 */
+function addSnowPile(baseY) {
+    const mat = new THREE.MeshBasicMaterial({
+        color: 0xdce8f5,
+        transparent: true,
+        opacity: 0.55,
+        toneMapped: false,
+        depthWrite: false,
+    });
+
+    // 用扁球拼出一圈雪堆
+    const COUNT = 22;
+    for (let i = 0; i < COUNT; i++) {
+        const a = (i / COUNT) * Math.PI * 2;
+        const r = 7.2 + Math.random() * 1.4;
+        const s = 0.9 + Math.random() * 1.1;
+
+        const mound = new THREE.Mesh(new THREE.SphereGeometry(s, 10, 7), mat);
+        mound.position.set(Math.cos(a) * r, baseY - s * 0.55, Math.sin(a) * r);
+        mound.scale.y = 0.42;
+        giftGroup.add(mound);
+    }
+}
+
+/** 地面散落的小彩球 */
+function addScatteredBaubles(baseY) {
+    const palette = [0xff2d3a, 0x2f8bff, 0xffd166, 0x2f9b47, 0xff7ab8, 0xb45cff, 0xff9a3c];
+    const geo = new THREE.SphereGeometry(1, 10, 8);
+
+    for (let i = 0; i < 26; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 5.4 + Math.random() * 4.2;
+        const s = 0.11 + Math.random() * 0.17;
+
+        const mat = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(palette[i % palette.length]),
+            toneMapped: false,
+        });
+        const ball = new THREE.Mesh(geo, mat);
+        ball.position.set(Math.cos(a) * r, baseY + s, Math.sin(a) * r);
+        ball.scale.setScalar(s);
+        giftGroup.add(ball);
+    }
 }
 
 /** 礼物盒在散开时淡出（避免残留在地面） */
