@@ -906,216 +906,66 @@ body.scene-fullscreen #ui-layer {
     padding-top: calc(24px + env(safe-area-inset-top, 0px));
 }
 
-/* ============ 沉浸式全屏照片播放器 ============ */
-
-#fs-player {
-    position: fixed;
-    inset: 0;
-    z-index: 9000;
-    background: #000;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition: opacity 0.5s ease, visibility 0s linear 0.5s;
-    /* 禁止选中/拖拽，像播放器而不是网页 */
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
-}
-
-#fs-player.visible {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition: opacity 0.5s ease, visibility 0s;
-}
-
-/* 鼠标静止后隐藏指针 */
-#fs-player.cursor-hidden,
-#fs-player.cursor-hidden * {
-    cursor: none !important;
-}
-
-/* 舞台：照片在这里铺满，overflow 裁掉 Ken Burns 溢出的部分 */
-.fs-stage {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    background: #000;
-}
-
-/* 两个图层交替显示 */
-.fs-layer {
-    position: absolute;
-    inset: 0;
-    background-position: center;
-    background-repeat: no-repeat;
-    /* cover：铺满屏幕不留黑边（不是电视剧那种带黑边的 contain） */
-    background-size: cover;
-    will-change: opacity, transform;
-    opacity: 0;
-    transform-origin: center;
-}
-
-/* 四周极淡的暗角，只压边不遮画面 */
-.fs-stage::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.32) 100%);
-    z-index: 2;
-}
-
-/* 切换瞬间的柔光 */
-.fs-flash {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    background: radial-gradient(circle at 50% 50%, rgba(255, 236, 190, 0.35), transparent 60%);
-    mix-blend-mode: screen;
-    z-index: 3;
-}
-
-/* ---- 控件：默认显示，静止后淡出 ---- */
-.fs-topbar,
-.fs-bottombar,
-.fs-nav {
-    transition: opacity 0.45s ease, transform 0.45s ease;
-}
-
-#fs-player.controls-hidden .fs-topbar,
-#fs-player.controls-hidden .fs-bottombar {
-    opacity: 0;
-}
-
-#fs-player.controls-hidden .fs-nav {
-    opacity: 0;
-    pointer-events: none;
-}
-
-.fs-topbar {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
+/* ============ 相框选择器 ============ */
+.frame-row {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: calc(14px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-right, 0px)) 14px
-        calc(18px + env(safe-area-inset-left, 0px));
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), transparent);
-    z-index: 5;
-}
-
-.fs-counter {
-    font-family: ui-monospace, Menlo, monospace;
-    font-size: 12px;
-    letter-spacing: 2px;
-    color: rgba(255, 255, 255, 0.7);
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
-}
-
-.fs-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 50%;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 5px 6px;
+    border-radius: 11px;
     background: rgba(0, 0, 0, 0.34);
-    color: rgba(255, 255, 255, 0.88);
-    font-size: 17px;
-    line-height: 1;
-    cursor: pointer;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: background 0.2s ease, color 0.2s ease;
+    border: 1px solid rgba(212, 175, 55, 0.16);
 }
 
-.fs-btn:hover {
-    background: rgba(255, 255, 255, 0.9);
-    color: #10130a;
-    border-color: transparent;
-}
-
-.fs-nav {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 48px;
-    height: 48px;
-    font-size: 24px;
-    z-index: 5;
-    opacity: 0.45;
-}
-
-.fs-nav:hover { opacity: 1; }
-.fs-prev { left: calc(16px + env(safe-area-inset-left, 0px)); }
-.fs-next { right: calc(16px + env(safe-area-inset-right, 0px)); }
-
-.fs-bottombar {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+.frame-swatch {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 5px;
-    padding: 20px calc(18px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px))
-        calc(18px + env(safe-area-inset-left, 0px));
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent);
-    z-index: 5;
-    pointer-events: none;
+    gap: 3px;
+    padding: 4px 5px;
+    min-width: 40px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    font-family: inherit;
 }
 
-.fs-caption {
-    font-size: 13px;
-    letter-spacing: 1px;
-    color: rgba(255, 255, 255, 0.8);
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
-    max-width: 78vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.frame-swatch:hover {
+    background: rgba(255, 255, 255, 0.06);
+    transform: translateY(-1px);
+}
+
+.frame-swatch .frame-dot {
+    display: block;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    border: 2px solid var(--frame-a, #888);
+    background: linear-gradient(135deg, var(--frame-a, #888) 0%, var(--frame-b, #111) 100%);
+    box-shadow: inset 0 0 4px rgba(0, 0, 0, 0.6);
+}
+
+.frame-swatch .frame-name {
+    font-size: 9px;
+    line-height: 1;
+    color: rgba(233, 226, 208, 0.55);
     white-space: nowrap;
 }
 
-.fs-tip {
-    font-size: 10px;
-    color: rgba(255, 255, 255, 0.34);
-    letter-spacing: 0.5px;
+.frame-swatch.active {
+    border-color: rgba(212, 175, 55, 0.75);
+    background: rgba(212, 175, 55, 0.14);
 }
 
-/* 暂停：画面轻微变暗 + 提示 */
-#fs-player.paused .fs-layer { filter: brightness(0.6); }
-#fs-player.paused .fs-caption::after {
-    content: ' · 已暂停';
-    color: rgba(255, 214, 102, 0.9);
+.frame-swatch.active .frame-name {
+    color: #fceea7;
 }
 
-/* 全屏播放时彻底隐藏主界面（含滚动条） */
-body.fs-playing {
-    overflow: hidden;
+.frame-swatch.frame-none .frame-dot {
+    border: 2px dashed rgba(255, 255, 255, 0.4);
+    background: transparent;
 }
 
-body.fs-playing #ui-layer,
-body.fs-playing #webcam-wrapper,
-body.fs-playing #start-screen,
-body.fs-playing #title-editor,
-body.fs-playing #onboarding,
-body.fs-playing #panel-toggle {
-    opacity: 0 !important;
-    visibility: hidden !important;
-    pointer-events: none !important;
-}
-
-@media (max-width: 820px) {
-    .fs-nav { width: 38px; height: 38px; font-size: 20px; opacity: 0.55; }
-    .fs-tip { display: none; }
-    .fs-caption { font-size: 11px; }
-    .fs-btn { width: 36px; height: 36px; font-size: 15px; }
-}
+/* 播放器已移除：body.fs-playing 相关规则不再需要 */
