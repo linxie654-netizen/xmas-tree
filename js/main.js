@@ -85,10 +85,13 @@ function pickRandomPhoto() {
 /** 全屏播放当前所有照片。 */
 export function playFullscreenPhotos(startIndex = 0) {
     const bubbles = sortedPhotoParticles();
+    // 只播用户真正有 url 的照片（占位图 url 为空，会被过滤掉）
     const items = bubbles.filter((b) => b.url).map((b) => ({ url: b.url, name: b.name || '' }));
 
     if (!items.length) {
-        setStatus(bubbles.length ? '照片还没加载完，稍等一秒再试' : '还没有照片 · 先点「照片」上传');
+        setStatus('还没有你的照片 · 先点「照片」上传，再全屏播放');
+        // 顺手把控制面板展开，让用户看到「照片」按钮
+        import('./ui.js').then((m) => m.togglePanel(false)).catch(() => {});
         return false;
     }
 
