@@ -8,6 +8,7 @@ import { isDemoMode } from './demo.js';
 import { getMusicState, toggleMusic, nextTrack, setVolume, startMusic } from './music.js';
 import { bindAutoplayStop } from './gestures.js';
 import { applyTheme, cycleTheme } from './tree.js';
+import { initTitle, setTitle, resetTitle, getTitleConfig } from './title.js';
 
 const SEEN_KEY = 'grand-luxury-tree:onboarded';
 const PANEL_KEY = 'grand-luxury-tree:panel-collapsed';
@@ -56,6 +57,9 @@ export function initUI() {
             if (fullscreenLauncher) fullscreenLauncher(0);
         });
     }
+
+    // 标题编辑
+    initTitleEditor();
 
     // 树色主题
     buildThemeRow();
@@ -125,6 +129,121 @@ function hideStartScreen() {
 }
 
 /* ---------------- 摄像头预览显隐（保留原功能） ---------------- */
+
+/* ---------------- 标题编辑 ---------------- */
+
+let titleEditorEl = null;
+
+function initTitleEditor() {
+    titleEditorEl = document.getElementById('title-editor');
+    const btn = document.getElementById('title-btn');
+    if (!titleEditorEl || !btn) return;
+
+    const textInput = document.getElementById('title-text');
+    const sizeInput = document.getElementById('title-size');
+    const spacingInput = document.getElementById('title-spacing');
+    const colorInput = document.getElementById('title-color');
+    const offsetInput = document.getElementById('title-offset');
+    const preview = document.getElementById('title-preview-text');
+
+    const sizeVal = document.getElementById('title-size-val');
+    const spacingVal = document.getElementById('title-spacing-val');
+    const colorVal = document.getElementById('title-color-val');
+    const offsetVal = document.getElementById('title-offset-val');
+
+    /** 把当前配置同步到控件 */
+    const syncFromConfig = () => {
+        const c = getTitleConfig();
+        textInput.value = c.text || '';
+        sizeInput.value = c.size || 0;
+        spacingInput.value = c.letterSpacing || 0;
+        offsetInput.value = c.offsetY || 0;
+        if (c.color) colorInput.value = c.color;
+        updateLabels();
+        updatePreview();
+    };
+
+    const updateLabels = () => {
+        sizeVal.textContent = +sizeInput.value > 0 ? sizeInput.value + 'px' : '自动';
+        spacingVal.textContent = +spacingInput.value > 0 ? spacingInput.value + 'px' : '默认';
+        offsetVal.textContent = offsetInput.value;
+        colorVal.textContent = colorInput.dataset.useGradient === '1' ? '金色渐变' : colorInput.value;
+    };
+
+    const updatePreview = () => {
+        const text = textInput.value.trim() || 'Merry Christmas';
+        preview.textContent = text;
+        const c = getTitleConfig();
+        preview.style.fontSize = (+sizeInput.value > 0 ? +sizeInput.value : 34) * 0.62 + 'px';
+        preview.style.letterSpacing = +spacingInput.value > 0 ? spacingInput.value * 0.7 + 'px' : '';
+        if (colorInput.dataset.useGradient === '1') {
+            preview.style.background = 'linear-gradient(to bottom, #ffffff, #eebb66)';
+            preview.style.webkitBackgroundClip = 'text';
+            preview.style.backgroundClip = 'text';
+            preview.style.webkitTextFillColor = 'transparent';
+            preview.style.color = 'transparent';
+        } else {
+            preview.style.background = 'none';
+            preview.style.webkitBackgroundClip = 'initial';
+            preview.style.backgroundClip = 'initial';
+            preview.style.webkitTextFillColor = colorInput.value;
+            preview.style.color = colorInput.value;
+        }
+    };
+
+    /** 任何改动都立刻应用到真实标题（实时预览） */
+    const commit = () => {
+        setTitle({
+            text: textInput.value,
+            size: +sizeInput.value,
+            letterSpacing: +spacingInput.value,
+            color: colorInput.dataset.useGradient === '1' ? '' : colorInput.value,
+            offsetY: +offsetInput.value,
+        });
+        updateLabels();
+        updatePreview();
+    };
+
+    // 打开时同步一次
+    btn.addEventListener('click', () => {
+        syncFromConfig();
+        titleEditorEl.hidden = false;
+    });
+
+    textInput.addEventListener('input', commit);
+    sizeInput.addEventListener('input', commit);
+    spacingInput.addEventListener('input', commit);
+    offsetInput.addEventListener('input', commit);
+
+    colorInput.addEventListener('input', () => {
+        colorInput.dataset.useGradient = '0';
+        commit();
+    });
+
+    document.getElementById('title-color-reset').addEventListener('click', () => {
+        colorInput.dataset.useGradient = '1';
+        commit();
+    });
+
+    document.getElementById('title-close').addEventListener('click', () => {
+        titleEditorEl.hidden = true;
+    });
+
+    document.getElementById('title-reset').addEventListener('click', () => {
+        resetTitle();
+        syncFromConfig();
+    });
+
+    // 初始化：默认用渐变
+    if (!getTitleConfig().color) colorInput.dataset.useGradient = '1';
+    syncFromConfig();
+}
+
+function toggleTitleEditor(force) {
+    if (!titleEditorEl) return;
+    const show = typeof force === 'boolean' ? force : titleEditorEl.hidden;
+    titleEditorEl.hidden = !show;
+}
 
 /* ---------------- 树色主题 ---------------- */
 
@@ -288,6 +407,10 @@ function onKeyDown(e) {
         case 'f':
             // 全屏相册
             if (fullscreenLauncher) fullscreenLauncher(0);
+            break;
+        case 'p':
+            // 标题编辑
+            toggleTitleEditor();
             break;
         case 'h':
             document.body.classList.toggle('ui-hidden-all');
