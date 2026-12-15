@@ -84,14 +84,22 @@ function applyState(isFull) {
         document.body.classList.remove('cursor-idle');
     }
 
-    // 全屏切换后窗口尺寸变了，重排相机与渲染器
-    setTimeout(() => {
+    /**
+     * 全屏切换后窗口尺寸变了，必须重排相机与渲染器。
+     *
+     * 关键：requestFullscreen 的尺寸变化在下一帧才生效，
+     * 所以要等两帧再调 onResize，否则拿到的还是旧尺寸，
+     * 结果就是「全屏后画面跟原来一样」（FOV 按旧宽高比算的）。
+     */
+    const relayout = () => {
         try {
             onResize();
         } catch {
             /* scene 还没准备好时忽略 */
         }
-    }, 60);
+    };
+    setTimeout(relayout, 60);
+    requestAnimationFrame(() => requestAnimationFrame(relayout));
 
     if (changeCb) changeCb(isFull);
 }
