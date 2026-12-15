@@ -9,9 +9,9 @@ export const CONFIG = {
         fog: 0x04070f,
         gold: 0xffd166,          // 香槟金
         warmGold: 0xffb347,
-        leafDark: 0x0a3d1a,      // 深松绿
-        leafMid: 0x1e8f3c,       // 中绿
-        leafLight: 0x5fd97a,     // 亮绿（受光面）
+        leafDark: 0x0d5a24,      // 深松绿
+        leafMid: 0x27b34d,       // 中绿
+        leafLight: 0x7dffa0,     // 亮绿（受光面）
         snow: 0xffffff,
         // 碎彩：绿为主 + 红金蓝粉白点缀（参考视频里是彩色颗粒混在一起的）
         confetti: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xffffff, 0x5fd97a],
@@ -24,17 +24,17 @@ export const CONFIG = {
      * 运行时 perf.js 还会根据真实帧率继续往下调。
      */
     quality: {
-        high:   { foliage: 12000, lights: 620, ornaments: 120, dust: 1100, snow: 900,  pixelRatio: 2,   bloom: true },
-        medium: { foliage: 7000,  lights: 420, ornaments: 96,  dust: 650,  snow: 560,  pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 3000,  lights: 240, ornaments: 64,  dust: 320,  snow: 300,  pixelRatio: 1,   bloom: false },
+        high:   { foliage: 26000, lights: 760, ornaments: 130, dust: 1400, snow: 1100, pixelRatio: 2,   bloom: true },
+        medium: { foliage: 14000, lights: 520, ornaments: 100, dust: 800,  snow: 650,  pixelRatio: 1.5, bloom: true },
+        low:    { foliage: 6000,  lights: 300, ornaments: 70,  dust: 400,  snow: 320,  pixelRatio: 1,   bloom: false },
     },
 
     particles: {
         // 各层数量由 applyQuality() 在启动时按设备填入
         treeHeight: 24,
         treeRadius: 8,
-        leafSize: 0.11,          // ★ 极小颗粒：靠数量出颗粒感（0.42 是"块"，0.11 才是"星尘"）
-        lightSize: 0.22,         // 灯带小球尺寸
+        leafSize: 0.075,         // ★ 极小颗粒：0.42 是"块"，0.11 是"点"，0.075 才是"尘"
+        lightSize: 0.20,         // 灯带小球尺寸
         spiralTurns: 7,          // 灯带绕树圈数
     },
 
