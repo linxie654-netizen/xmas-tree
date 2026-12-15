@@ -9,6 +9,7 @@ import { getMusicState, toggleMusic, nextTrack, setVolume, startMusic } from './
 import { bindAutoplayStop } from './gestures.js';
 import { applyTheme, cycleTheme } from './tree.js';
 import { initTitle, setTitle, resetTitle, getTitleConfig } from './title.js';
+import { toggleSceneFullscreen, onSceneFullscreenChange } from './scene-fullscreen.js';
 
 const SEEN_KEY = 'grand-luxury-tree:onboarded';
 const PANEL_KEY = 'grand-luxury-tree:panel-collapsed';
@@ -57,6 +58,9 @@ export function initUI() {
             if (fullscreenLauncher) fullscreenLauncher(0);
         });
     }
+
+    // 场景全屏（圣诞树占满屏幕，照片功能不受影响）
+    initSceneFullscreenUI();
 
     // 标题编辑
     initTitleEditor();
@@ -129,6 +133,27 @@ function hideStartScreen() {
 }
 
 /* ---------------- 摄像头预览显隐（保留原功能） ---------------- */
+
+/* ---------------- 场景全屏 ---------------- */
+
+function initSceneFullscreenUI() {
+    const btn = document.getElementById('scene-fs-btn');
+    if (!btn) return;
+
+    btn.addEventListener('click', async () => {
+        await toggleSceneFullscreen();
+    });
+
+    // 全屏状态变化时更新按钮文字
+    onSceneFullscreenChange((isFull) => {
+        const textEl = btn.querySelector('.btn-text');
+        const iconEl = btn.querySelector('.btn-icon');
+        if (textEl) textEl.textContent = isFull ? '退出全屏' : '全屏看树';
+        if (iconEl) iconEl.textContent = isFull ? '⤢' : '⛶';
+        btn.classList.toggle('active', isFull);
+        setStatus(isFull ? '已进入场景全屏 · 按 G 或 ESC 退出' : '已退出全屏');
+    });
+}
 
 /* ---------------- 标题编辑 ---------------- */
 
@@ -407,6 +432,10 @@ function onKeyDown(e) {
         case 'f':
             // 全屏相册
             if (fullscreenLauncher) fullscreenLauncher(0);
+            break;
+        case 'g':
+            // 场景全屏（圣诞树占满屏幕）
+            toggleSceneFullscreen();
             break;
         case 'p':
             // 标题编辑
