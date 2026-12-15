@@ -158,7 +158,7 @@ export function applyPixelRatio() {
     if (composer) composer.setPixelRatio(dpr);
 }
 
-function onResize() {
+export function onResize() {
     if (!camera) return;
     camera.aspect = window.innerWidth / window.innerHeight;
     applyFraming();
