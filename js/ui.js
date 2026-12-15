@@ -10,6 +10,7 @@ import { bindAutoplayStop } from './gestures.js';
 import { applyTheme, cycleTheme } from './tree.js';
 import { initTitle, setTitle, resetTitle, getTitleConfig } from './title.js';
 import { toggleSceneFullscreen, onSceneFullscreenChange } from './scene-fullscreen.js';
+import { FRAME_STYLES, frameStyleNames } from './frames.js';
 
 const SEEN_KEY = 'grand-luxury-tree:onboarded';
 const PANEL_KEY = 'grand-luxury-tree:panel-collapsed';
@@ -22,12 +23,6 @@ let startScreenEl = null;
 
 /* 自动播放状态 */
 const AUTO = { on: false, timer: null, order: 'seq', index: 0 };
-
-/** 由 main.js 注入：全屏播放启动器（避免 ui.js 反向依赖 main.js） */
-let fullscreenLauncher = null;
-export function bindFullscreenLauncher(fn) {
-    fullscreenLauncher = fn;
-}
 
 export function initUI() {
     statusEl = document.getElementById('status-info');
@@ -44,23 +39,17 @@ export function initUI() {
     // 触摸设备（平板没有 T/S 键）的形态按钮
     document.getElementById('mode-tree').addEventListener('click', () => setMode('TREE'));
     document.getElementById('mode-scatter').addEventListener('click', () => setMode('SCATTER'));
-    document.getElementById('mode-burst').addEventListener('click', () => setMode('BURST'));
     document.getElementById('mode-focus').addEventListener('click', () => setMode('FOCUS'));
 
     // 自动循环看图
     document.getElementById('auto-btn').addEventListener('click', () => toggleAuto());
     document.getElementById('order-btn').addEventListener('click', toggleOrder);
 
-    // 全屏相册（必须在用户点击里触发，浏览器才允许进入全屏）
-    const fsBtn = document.getElementById('fs-btn');
-    if (fsBtn) {
-        fsBtn.addEventListener('click', () => {
-            if (fullscreenLauncher) fullscreenLauncher(0);
-        });
-    }
-
     // 场景全屏（圣诞树占满屏幕，照片功能不受影响）
     initSceneFullscreenUI();
+
+    // 相框选择器
+    buildFrameRow();
 
     // 标题编辑
     initTitleEditor();
@@ -133,6 +122,75 @@ function hideStartScreen() {
 }
 
 /* ---------------- 摄像头预览显隐（保留原功能） ---------------- */
+
+/* ---------------- 相框选择 ---------------- */
+
+const FRAME_KEY = 'grand-luxury-tree:frame';
+
+function buildFrameRow() {
+    const row = document.getElementById('frame-row');
+    if (!row) return;
+
+    // 恢复上次选择
+    try {
+        const saved = localStorage.getItem(FRAME_KEY);
+        if (saved && FRAME_STYLES[saved]) CONFIG.photos.frames.active = saved;
+    } catch {
+        /* 忽略 */
+    }
+
+    row.innerHTML = '';
+
+    for (const name of frameStyleNames()) {
+        const style = FRAME_STYLES[name];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'frame-swatch';
+        btn.dataset.frame = name;
+        btn.title = style.label;
+
+        if (style.main) {
+            // 用样式主色做一个渐变预览
+            btn.style.setProperty('--frame-a', style.main);
+            btn.style.setProperty('--frame-b', style.bg || '#101010');
+            btn.innerHTML = `<span class="frame-dot"></span><span class="frame-name">${style.label}</span>`;
+        } else {
+            btn.classList.add('frame-none');
+            btn.innerHTML = `<span class="frame-dot"></span><span class="frame-name">${style.label}</span>`;
+        }
+
+        if (CONFIG.photos.frames.active === name) btn.classList.add('active');
+        btn.addEventListener('click', () => selectFrame(name));
+        row.appendChild(btn);
+    }
+}
+
+export function selectFrame(name) {
+    if (!FRAME_STYLES[name]) return;
+    CONFIG.photos.frames.active = name;
+
+    const row = document.getElementById('frame-row');
+    if (row) {
+        row.querySelectorAll('.frame-swatch').forEach((el) => {
+            el.classList.toggle('active', el.dataset.frame === name);
+        });
+    }
+
+    try {
+        localStorage.setItem(FRAME_KEY, name);
+    } catch {
+        /* 忽略 */
+    }
+
+    setStatus('相框：' + FRAME_STYLES[name].label);
+}
+
+/** 循环切换相框（F 键） */
+export function nextFrame() {
+    const names = frameStyleNames();
+    const i = names.indexOf(CONFIG.photos.frames.active);
+    selectFrame(names[(i + 1) % names.length]);
+}
 
 /* ---------------- 场景全屏 ---------------- */
 
@@ -430,8 +488,8 @@ function onKeyDown(e) {
             nextTheme();
             break;
         case 'f':
-            // 全屏相册
-            if (fullscreenLauncher) fullscreenLauncher(0);
+            // 循环切换相框
+            nextFrame();
             break;
         case 'g':
             // 场景全屏（圣诞树占满屏幕）
@@ -475,6 +533,9 @@ function onKeyDown(e) {
  * FOCUS 需要照片，没有就提示，不进入空状态。
  */
 export function setMode(mode) {
+    // BURST 已合并进 SCATTER（散开和满天是同一个效果）
+    if (mode === 'BURST') mode = 'SCATTER';
+
     if (mode === 'FOCUS') {
         const target = pickRandomPhoto();
         if (!target) {
@@ -494,8 +555,16 @@ export function setMode(mode) {
 
 function pickRandomPhoto() {
     const photos = sortedPhotoParticles();
-    // photos.js 返回的是 { group, name, url, ... }，FOCUS 需要 group（Three 对象）
-    return photos.length ? photos[Math.floor(Math.random() * photos.length)].group : null;
+    if (!photos.length) return null;
+
+    /**
+     * 优先选「用户真正上传的照片」（有 url 的），
+     * 因为占位图的 url 是空字符串，放大后只能看到雪花图案，
+     * 用户会以为「怎么是照片」—— 那是占位图不是他的照片。
+     */
+    const real = photos.filter((p) => p.url);
+    const pool = real.length ? real : photos;
+    return pool[Math.floor(Math.random() * pool.length)].group;
 }
 
 /* ---------------- 自动播放 ---------------- */
