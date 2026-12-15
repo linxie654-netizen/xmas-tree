@@ -7,7 +7,6 @@
 import * as THREE from 'three';
 import { CONFIG, STATE } from './config.js';
 import { mainGroup, camera, clock } from './scene.js';
-import { createPlaceholderTexture } from './utils.js';
 import { createFrameTexture, frameInnerRect, FRAME_STYLES } from './frames.js';
 
 const photoGroup = new THREE.Group();
@@ -17,15 +16,18 @@ textureLoader.setCrossOrigin('anonymous');
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 /* 共享几何体 / 材质 */
-const BUBBLE_GEO = new THREE.SphereGeometry(1, 20, 16);
-const BUBBLE_MAT = new THREE.MeshPhysicalMaterial({
-    color: 0xbfe6ff,
-    metalness: 0,
-    roughness: 0.05,
+
+/**
+ * 照片外壳：金色发光球，和螺旋同色系。
+ *
+ * 视频里照片周围是淡蓝色泡泡，和金色螺旋完全不搭，
+ * 看起来像「另外贴上去的」。现在改成金色，和螺旋融为一体。
+ */
+const BUBBLE_GEO = new THREE.SphereGeometry(1, 24, 18);
+const BUBBLE_MAT = new THREE.MeshBasicMaterial({
+    color: 0xffc832,
     transparent: true,
-    opacity: 0.13,
-    transmission: 0.85,
-    thickness: 0.6,
+    opacity: 0.16,
     side: THREE.BackSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
@@ -33,9 +35,9 @@ const BUBBLE_MAT = new THREE.MeshPhysicalMaterial({
 
 const HIGHLIGHT_GEO = new THREE.SphereGeometry(0.22, 10, 8);
 const HIGHLIGHT_MAT = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+    color: 0xfff3c4,
     transparent: true,
-    opacity: 0.5,
+    opacity: 0.55,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
 });
@@ -83,15 +85,14 @@ export async function loadInitialPhotos() {
     }
 
     /**
-     * 一张照片都没有：用程序化占位图撑住树上的气泡。
-     * 注意 url 传空字符串 —— 这样全屏播放会跳过它们，
-     * 不会出现「播别人的照片」或「播占位图」的尴尬。
+     * 不再生成雪花占位图。
+     *
+     * 之前没有照片时会塞 6 个程序化雪花占位气泡，
+     * 用户看到「雪花照片」会困惑（那是占位图不是他的照片）。
+     * 现在一张都没有就什么都不显示，等用户上传。
      */
     if (photoCount() === 0) {
-        console.info('[tree] 还没有照片 · 树上显示占位气泡，点「照片」上传你自己的');
-        for (let i = 0; i < CONFIG.photos.placeholderCount; i++) {
-            addPhotoToScene(createPlaceholderTexture(i), '', '');
-        }
+        console.info('[tree] 还没有照片 · 点「照片」上传你自己的');
     }
 }
 
@@ -150,25 +151,63 @@ export function addPhotoToScene(texture, name = '', url = '') {
     if (texture.image && texture.image.height) {
         aspect = texture.image.width / texture.image.height;
     }
-    const photoW = aspect >= 1 ? 1.05 : 1.05 * aspect;
-    const photoH = aspect >= 1 ? 1.05 / aspect : 1.05;
+
+    /**
+     * 照片基础尺寸。
+     *
+     * 视频里照片太小看不清，几乎被粒子淹没。
+     * 从 1.05 加大到 2.2（约 2.1 倍），在树面上清晰可辨。
+     */
+    const BASE = 2.2;
+    const photoW = aspect >= 1 ? BASE : BASE * aspect;
+    const photoH = aspect >= 1 ? BASE / aspect : BASE;
 
     const photoMat = new THREE.MeshBasicMaterial({
-        map: texture, side: THREE.DoubleSide, toneMapped: false,
+        map: texture,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        transparent: false,
+        depthWrite: true,
+        depthTest: true,
+        /**
+         * 提亮补偿。
+         *
+         * 树身粒子是 AdditiveBlending，渲染在照片之后会叠加上去，
+         * 把照片冲淡成灰白色。Three.js 无法靠 renderOrder 完全避免
+         * （粒子 depthWrite:false，始终最后叠加）。
+         *
+         * 所以把照片本身调亮 1.5 倍，抵消粒子叠加带来的灰雾，
+         * 视觉上恢复原本的颜色。
+         */
+        color: new THREE.Color(1.5, 1.5, 1.5),
     });
     const photo = new THREE.Mesh(PHOTO_GEO, photoMat);
     photo.scale.set(photoW, photoH, 1);
-    // 照片放在相框前面一点点，保证不被框的透明区挡住
     photo.position.z = 0.06;
+    /**
+     * 照片必须最后渲染，并且不被粒子冲淡。
+     *
+     * 树身粒子用 AdditiveBlending（renderOrder 默认 0），
+     * 会把先画的照片叠加成灰白色。
+     * 把照片 renderOrder 提到 20（高于所有粒子层），
+     * 保证它在所有粒子之后绘制，颜色不会被污染。
+     */
+    photo.renderOrder = 20;
     group.add(photo);
 
-    // 4. 衬底
+    // 4. 衬底（不透明，挡住背后粒子的叠加）
     const backing = new THREE.Mesh(
         PHOTO_GEO,
-        new THREE.MeshBasicMaterial({ color: 0x0a1220, transparent: true, opacity: 0.55 })
+        new THREE.MeshBasicMaterial({
+            color: 0x000000,
+            transparent: false,
+            depthWrite: true,
+            toneMapped: false,
+        })
     );
-    backing.scale.set(photoW * 1.06, photoH * 1.06, 1);
+    backing.scale.set(photoW * 1.04, photoH * 1.04, 1);
     backing.position.z = -0.01;
+    backing.renderOrder = 19;
     group.add(backing);
 
     /**
@@ -241,26 +280,59 @@ function queueLayout() {
     });
 }
 
+/**
+ * 照片排布：贴在圣诞树的锥面上，和金色螺旋在同一个「球体」上。
+ *
+ * 之前是把照片放在树外面单独一圈（ringRadius + 13），
+ * 看起来像「另外开一条」，和螺旋是两套东西。
+ *
+ * 现在改成：照片直接落在锥面外侧一点点（乘 1.06），
+ * 沿高度均匀分布 + 黄金角错开，看起来就是「螺旋旁边挂着照片」，
+ * 和树是一体的。
+ */
 export function updatePhotoLayout() {
     const n = bubbles.length;
     if (!n) return;
 
     const fullH = CONFIG.particles.treeHeight;
-    const h = fullH * 0.86;
-    const stepY = h / n;
+    const treeR = CONFIG.particles.treeRadius;
+    // 照片覆盖树高 12% ~ 88%（和螺旋范围一致，但避开最底部礼物盒和最顶部星星）
+    const tMin = 0.12;
+    const tMax = 0.86;
 
     bubbles.forEach((b, i) => {
-        const y = -h / 2 + stepY * i + stepY / 2;
-        const normalizedH = (y + fullH / 2) / fullH;
-        const r =
-            Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH), 1.0) + CONFIG.photos.ringRadius * 0.55;
-        const angle = normalizedH * Math.PI * 2 * CONFIG.photos.ringTurns + i * GOLDEN_ANGLE;
+        /**
+         * 高度分布：用黄金比例错开，避免多张照片挤在同一高度。
+         * 单张照片时放在中上部（视觉重心），多张时铺满。
+         */
+        let t;
+        if (n === 1) {
+            t = 0.62;
+        } else {
+            // 基础均分 + 黄金角抖动
+            const base = i / (n - 1);
+            t = tMin + (tMax - tMin) * base;
+        }
 
-        b.ringRadius = r;
+        const y = t * fullH - fullH / 2;
+        /**
+         * 锥面半径（跟着树形收窄）。
+         *
+         * 关键：照片要浮在树的「外侧」，不能陷在粒子里面。
+         * 之前用 1.06 倍，照片被周围粒子包裹 → 看起来发灰发暗。
+         * 现在用 1.45 倍，照片明确在树表面之外，清晰可见。
+         */
+        const coneR = Math.max(treeR * (1.0 - t) * 1.45, 1.2);
+
+        // 角度：黄金角错开，保证 360° 均匀且不会前后重叠
+        const angle = t * Math.PI * 2 * CONFIG.photos.ringTurns + i * GOLDEN_ANGLE;
+
+        b.ringRadius = coneR;
         b.ringAngle = angle;
         b.ringY = y;
+        b.tNorm = t;   // 记录高度比例，供缩放用（越靠顶照片越小）
 
-        b.group.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+        b.group.position.set(Math.cos(angle) * coneR, y, Math.sin(angle) * coneR);
     });
 }
 
