@@ -177,20 +177,15 @@ const vertexShader = /* glsl */ `
         /**
          * 尺寸随投影矩阵缩放。
          *
-         * 关键修正：原来用固定常数 620/(-mv.z)。
-         * 全屏后 camera.aspect 和 fov 都变了（applyFraming 重算），
-         * 但 620 这个常数不变 → 粒子在屏幕上显得更小更淡。
-         *
-         * 现在改用 projectionMatrix[1][1]（= 1/tan(fov/2)）。
-         * 这样无论窗口尺寸、fov、全屏与否，粒子的「视觉大小」
-         * 都跟着画面一起缩放，全屏后不会突然变淡。
-         *
-         * 基准：fov=42° 时 proj[1][1] ≈ 2.60，用它做归一化基准。
+         * 性能关键：上限从 42px 降到 22px。
+         * 屏幕上一颗 42px 的粒子要覆盖 1764 个像素，
+         * 8 万颗 × 平均重叠 = 填充率直接爆掉（这就是 GPU 72% 的原因）。
+         * 22px 只有 484 像素，填充量降到 1/3.6，视觉上几乎看不出差别。
          */
         float projScale = projectionMatrix[1][1] / 2.60;
-        float size = aParams.x * uSize * uPixelRatio * sizeMul * mix(1.0, 2.3, uMorph);
+        float size = aParams.x * uSize * uPixelRatio * sizeMul * mix(1.0, 1.5, uMorph);
         gl_PointSize = size * projScale * (620.0 / max(1.0, -mv.z));
-        gl_PointSize = clamp(gl_PointSize, 1.4, 42.0);
+        gl_PointSize = clamp(gl_PointSize, 1.2, 22.0);
 
         // ---------- 透明度 ----------
         /**
@@ -202,21 +197,27 @@ const vertexShader = /* glsl */ `
          *  - 树状态：星尘 0.34（很低，靠数量堆密度而不是靠亮度）
          *  - 散开状态：0.85（粒子摊开了，单颗可以亮）
          */
+        /**
+         * 透明度：粒子越多，单颗越要暗。
+         *
+         * 加色混合下，最终亮度 ≈ 单颗亮度 × 重叠层数。
+         * 8.7 万粒子在锥体里，重叠层数比之前多了 30%，
+         * 所以单颗不透明度必须同步降低，否则整棵树糊成白团。
+         *
+         * 这里的数值按「总亮度恒定」标定：
+         *   alpha × count ≈ 常数
+         */
         float alphaBase;
         if (aKind > 3.5) {
-            alphaBase = 0.18;                     // 内部辉光：很淡
+            alphaBase = 0.10;                      // 内部辉光：极淡
         } else if (aKind > 1.5 && aKind < 2.5) {
-            alphaBase = mix(0.78, 0.92, uMorph);   // 装饰球
+            alphaBase = mix(0.55, 0.80, uMorph);   // 装饰球
         } else if (aKind > 0.5 && aKind < 1.5) {
-            /**
-             * 灯带：明显高于树身（0.34），否则会被绿色淹没。
-             * 0.72 是「能看清金色光带但不糊成白」的平衡点。
-             */
-            alphaBase = mix(0.72, 0.9, uMorph);
+            alphaBase = mix(0.22, 0.62, uMorph);   // 灯带
         } else if (aKind > 2.5 && aKind < 3.5) {
-            alphaBase = mix(0.32, 0.8, uMorph);    // 微尘
+            alphaBase = mix(0.18, 0.55, uMorph);   // 微尘
         } else {
-            alphaBase = mix(0.34, 0.85, uMorph);   // 树身星尘
+            alphaBase = mix(0.14, 0.52, uMorph);   // 树身星尘（最密，最暗）
         }
 
         vAlpha = alphaBase * (0.62 + 0.38 * twinkle);
@@ -257,27 +258,24 @@ const fragmentShader = /* glsl */ `
             alpha = smoothstep(0.5, 0.42, d) * vAlpha;
         } else if (vKind > 3.5) {
             // ===== 内部辉光：大而柔的雾状 =====
+            // 简化：用 2 次乘法代替 pow(core, 3.0)
             float core = smoothstep(0.5, 0.0, d);
             col = vColor;
-            alpha = pow(core, 3.0) * vAlpha;
+            alpha = core * core * core * vAlpha;
         } else {
-            // ===== 星尘 / 灯带 / 微尘：发光点 =====
-            float core = smoothstep(0.5, 0.0, d);
-            float glow = pow(core, 2.2);
-            // 十字星芒（只在最亮的核心）
-            float cross = max(
-                smoothstep(0.04, 0.0, abs(uv.x)) * smoothstep(0.5, 0.0, abs(uv.y)),
-                smoothstep(0.04, 0.0, abs(uv.y)) * smoothstep(0.5, 0.0, abs(uv.x))
-            ) * 0.3;
-
             /**
-             * 核心亮度从 1.35 降到 0.75。
-             * 加色混合下，密集粒子的核心会互相叠加，
-             * 1.35 倍直接冲到 1.0 以上 → 白色过曝。
-             * 0.75 留出余量，密集区域才显示得出颜色。
+             * ===== 星尘 / 灯带 / 微尘：发光点 =====
+             *
+             * 性能优化：去掉十字星芒的 max() 双重 smoothstep。
+             * 那 4 个 smoothstep 每个像素都要算，8 万粒子叠起来
+             * 是最大的片元开销来源。视觉上星芒几乎看不出来，
+             * 去掉后纯光点反而更干净。
              */
+            float core = smoothstep(0.5, 0.0, d);
+            float glow = core * core;
+
             col = vColor * (0.72 + 0.75 * core);
-            alpha = (glow + cross * core) * vAlpha;
+            alpha = glow * vAlpha;
         }
 
         // 闪耀脉冲时额外提亮（幅度收小，避免脉冲瞬间过曝）
@@ -498,34 +496,39 @@ function treeSpiral(i, count, out, meta) {
     const idx = i / Math.max(1, count - 1);
 
     /**
-     * 沿高度均匀分布（不是 sqrt）。
+     * 螺旋：真正从树底盘到树顶。
      *
-     * sqrt 分布是为了补偿「半径大→弧长、半径小→弧长短」，
-     * 但它会让底部粒子极少、顶部密集，启动瞬间看起来
-     * 「螺旋堆在树顶」。改成线性 + 轻微上偏，密度从头到尾一致。
+     * 之前的两个问题：
+     * 1. 起点用 0.12 → 树底 12% 高度没有螺旋，看起来「螺旋不在底部」
+     * 2. 半径 rMax = R*(1-t) 在 t>0.7 时已 <2.4，
+     *    粒子全挤到中心轴附近 → 视觉上「缩成一团在中间」
+     *
+     * 现在：
+     *  - 从 t=0.02 开始，覆盖到 spiralTopT（0.92）
+     *  - 半径用「锥面半径 × 1.12」再留 0.55 的下限，
+     *    保证顶部也有可见的螺旋环绕，而不是缩成一个点
      */
-    const t = (0.12 + 0.88 * idx) * CONFIG.particles.spiralTopT;
+    const t = (0.02 + 0.98 * idx) * CONFIG.particles.spiralTopT;
 
     const y = t * H - H / 2;
-    // 半径严格跟着锥面收窄，下限只给 0.12（很小），避免顶部堆成一坨
-    const rMax = Math.max(Rt * (1.0 - t), 0.12);
+    // 半径：跟着锥面走，但保底 0.55（树顶也有一圈可见的光带）
+    const rMax = Math.max(Rt * (1.0 - t) * 1.12, 0.55);
     const angle = t * CONFIG.particles.spiralTurns * TAU;
 
-    // 12% 粒子脱离光带扩散成金色光雾
-    const stray = Math.random() < 0.12 ? 1.0 + Math.random() * 0.5 : 1.0;
-    const jitterY = (Math.random() - 0.5) * 0.3;
-    const jitterR = (Math.random() - 0.5) * 0.16;
+    // 少量粒子脱离光带扩散成金色光雾
+    const stray = Math.random() < 0.1 ? 1.0 + Math.random() * 0.45 : 1.0;
+    const jitterY = (Math.random() - 0.5) * 0.22;
+    const jitterR = (Math.random() - 0.5) * 0.12;
 
-    const rr = rMax * 1.15 * stray + jitterR;
+    const rr = rMax * stray + jitterR;
     out.set(Math.cos(angle) * rr, y + jitterY, Math.sin(angle) * rr);
 
     /**
-     * 尺寸：顶部粒子缩小。
-     * 树尖空间小，同样大小的粒子挤在一起会叠加过曝，
-     * 所以越靠顶越小，视觉密度才均匀。
+     * 尺寸：全程一致，顶部略微缩小（不是大幅缩小）。
+     * 之前顶部缩到 45%，导致树尖螺旋几乎看不见。
      */
-    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.75) / 0.25), 1.5) * 0.55;
-    meta.size = CONFIG.particles.lightSize * (0.85 + Math.random() * 0.4) * tipShrink;
+    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.82) / 0.18), 1.5) * 0.25;
+    meta.size = CONFIG.particles.lightSize * (0.9 + Math.random() * 0.35) * tipShrink;
     meta.freq = 2.4 + Math.random() * 2.6;
 }
 
@@ -616,18 +619,16 @@ function foliageColor(theme, outA, outB, t) {
     /**
      * 颜色沿高度平滑过渡。
      *
-     * 之前的问题：上半段用 leafLight（0x9dffbb，很亮）做目标色，
-     * 加上粒子密集叠加，直接白掉。现在：
-     *  - 主色区间拉长（0~0.65 都是深绿到主色）
-     *  - 顶部只混到 leafLight 的 45%，保留绿色
-     *  - 顶部再额外压暗（tipDim）
+     * 关键：顶部不能往「亮色」走太多，否则密集叠加后变白。
+     * 现在整棵树都保持在绿色系里，只是明度略有变化。
      */
-    if (t < 0.65) {
-        const k = Math.pow(t / 0.65, 0.9);
+    if (t < 0.7) {
+        const k = Math.pow(t / 0.7, 0.9);
         outA.copy(dark).lerp(mid, k);
     } else {
-        const k = Math.pow((t - 0.65) / 0.35, 1.8);
-        outA.copy(mid).lerp(light, k * 0.45);
+        // 顶部只往 leafLight 混 30%，保持绿色而不是变白
+        const k = Math.pow((t - 0.7) / 0.3, 1.8);
+        outA.copy(mid).lerp(light, k * 0.3);
     }
 
     const r = Math.random();
@@ -648,22 +649,28 @@ function foliageColor(theme, outA, outB, t) {
     // 底部略微提亮（抵消深色在背光面的暗沉）
     const bottomBoost = 1 + (1 - t) * 0.18;
     /**
-     * 顶部压暗：t > 0.62 之后逐步降到 0.35 倍。
+     * 顶部压暗：t > 0.5 就开始，到树尖降到 0.25 倍。
      *
-     * 锥尖截面积趋近 0，同样的粒子数挤在极小空间里，
-     * 加色混合必然过曝。唯一可靠的办法就是把顶部亮度压下去。
+     * 锥尖截面积趋近 0，8.7 万粒子挤在极小空间里，
+     * 加色混合必然过曝。唯一可靠的办法是把顶部亮度大幅压下去。
+     * 从 0.5 就开始压（不是 0.62），因为上半段整体都偏白。
      */
-    const tipDim = 1 - Math.pow(Math.max(0, (t - 0.62) / 0.38), 1.0) * 0.65;
+    const tipDim = 1 - Math.pow(Math.max(0, (t - 0.5) / 0.5), 0.9) * 0.75;
 
     outA.multiplyScalar(gain * bottomBoost * tipDim * (0.85 + Math.random() * 0.3));
     outB.multiplyScalar(gain * bottomBoost * tipDim * (0.85 + Math.random() * 0.3));
 }
 
 function lightColor(theme, outA, outB) {
-    // 螺旋灯带要比树身亮，但别过曝成白色 —— 1.25~1.5 倍是金色的甜点
+    /**
+     * 螺旋灯带：饱和金，不是浅黄。
+     *
+     * 之前 outB 用 0xffe9a8（很浅的米黄），密集叠加后直接变白。
+     * 改用 0xffc832（饱和金）后，即使叠加也保持金黄色调。
+     */
     const base = new THREE.Color(theme.light);
-    outA.copy(base).multiplyScalar(1.25);
-    outB.copy(base).lerp(new THREE.Color(0xffe9a8), 0.35).multiplyScalar(1.5);
+    outA.copy(base).lerp(new THREE.Color(0xffc832), 0.5).multiplyScalar(1.0);
+    outB.copy(new THREE.Color(0xffc832)).multiplyScalar(1.15);
 }
 
 /** 装饰球：红/蓝/金/白/粉 五色循环，高饱和 */
