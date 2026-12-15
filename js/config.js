@@ -20,6 +20,89 @@ export const CONFIG = {
     },
 
     /**
+     * 树色主题。每个主题定义三层绿色（这里叫 leaf，实际是树身主色）、
+     * 碎彩点缀、挂球配色、地面光晕。
+     *
+     * 切换只改 instanceColor，不重建几何体，所以是瞬时的。
+     */
+    themes: {
+        green: {
+            label: '经典绿',
+            swatch: '#27b34d',
+            gain: 1.0,
+            leafDark: 0x0d5a24,
+            leafMid: 0x27b34d,
+            leafLight: 0x7dffa0,
+            confetti: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xffffff, 0x5fd97a],
+            ornaments: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xdfe9f5],
+            ground: 0x6fd08a,
+            light: 0xffc93c,
+        },
+        white: {
+            label: '雪白',
+            swatch: '#e8f2ff',
+            gain: 0.92,
+            leafDark: 0x2b3f57,
+            leafMid: 0xa8c6e0,
+            leafLight: 0xffffff,
+            confetti: [0x8fd0ff, 0xffd166, 0xff7ab8, 0xffffff],
+            ornaments: [0xffd166, 0x2f8bff, 0xff2d3a, 0xffffff],
+            ground: 0x9fc8e8,
+            light: 0xfff0c0,
+        },
+        red: {
+            label: '圣诞红',
+            swatch: '#d42633',
+            gain: 1.5,           // 红色亮度感知低，需要提亮
+            leafDark: 0x4a0509,
+            leafMid: 0xd42432,
+            leafLight: 0xff8a8a,
+            confetti: [0xffd166, 0xffffff, 0x2f9b47, 0xffe9a8],
+            ornaments: [0xffd166, 0xffffff, 0x2f9b47, 0xffe9a8],
+            ground: 0xd85a5a,
+            light: 0xffd166,
+        },
+        gold: {
+            label: '香槟金',
+            swatch: '#e0b64a',
+            gain: 1.3,
+            leafDark: 0x4a3208,
+            leafMid: 0xe0b64a,
+            leafLight: 0xfff0c0,
+            confetti: [0xffffff, 0xff2d3a, 0x2f9b47, 0xffb347],
+            ornaments: [0xff2d3a, 0x2f9b47, 0xffffff, 0x2f8bff],
+            ground: 0xd4af37,
+            light: 0xfff0b0,
+        },
+        blue: {
+            label: '冰蓝',
+            swatch: '#3f8fdd',
+            gain: 1.45,          // 蓝色亮度感知最低
+            leafDark: 0x07203f,
+            leafMid: 0x3f8fdd,
+            leafLight: 0xb8e8ff,
+            confetti: [0xffffff, 0xffd166, 0xff7ab8, 0x8fd0ff],
+            ornaments: [0xffd166, 0xffffff, 0xff7ab8, 0x8fd0ff],
+            ground: 0x5aa8e8,
+            light: 0xbfe8ff,
+        },
+        pink: {
+            label: '樱花粉',
+            swatch: '#e86aa8',
+            gain: 1.3,
+            leafDark: 0x5a0f35,
+            leafMid: 0xe86aa8,
+            leafLight: 0xffd0e8,
+            confetti: [0xff8fc0, 0xffd166, 0x2f8bff, 0xffb8d8],
+            ornaments: [0xffd166, 0xffffff, 0x2f8bff, 0xffb8d8],
+            ground: 0xe88ab8,
+            light: 0xffd0e8,
+        },
+    },
+
+    activeTheme: 'green',
+
+    /**
      * 画质档位。树叶是「星尘颗粒」—— 靠数量堆出颗粒感，不靠单个粒子大小。
      * 运行时 perf.js 还会根据真实帧率继续往下调。
      */
@@ -128,7 +211,18 @@ export const STATE = {
     userControllingCamera: false,
     started: false,               // 是否已点过「开始」
     statusLocked: false,          // 自动播放等场景锁定状态条文案
+    theme: 'green',               // 当前树色主题
 };
+
+/** 取当前主题对象（找不到就退回经典绿）。 */
+export function currentTheme() {
+    return CONFIG.themes[STATE.theme] || CONFIG.themes.green;
+}
+
+/** 主题名列表，给 UI 生成按钮用。 */
+export function themeNames() {
+    return Object.keys(CONFIG.themes);
+}
 
 /** 切换形态的唯一入口（粒子据此知道要重新排布）。 */
 export function setStateMode(mode) {
