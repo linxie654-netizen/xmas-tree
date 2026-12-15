@@ -71,8 +71,8 @@ function setupLights() {
     innerLight.position.set(0, 1.5, 0);
     mainGroup.add(innerLight);
 
-    // 树顶星光（压低：原来 55 会把树顶糊成白块）
-    const starLight = new THREE.PointLight(0xfff0b0, 14, 26, 2);
+    // 树顶星光（压低：它会把树尖粒子照白）
+    const starLight = new THREE.PointLight(0xfff0b0, 6, 18, 2);
     starLight.position.set(0, CONFIG.particles.treeHeight / 2 + 1.5, 0);
     mainGroup.add(starLight);
 
