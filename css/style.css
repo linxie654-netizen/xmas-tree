@@ -486,6 +486,19 @@ input[type='file'] {
     transform: scaleX(-1);
 }
 
+/* 摄像头预览窗被隐藏（摄像头仍在工作，手势照常识别）
+ *
+ * 关键：不能用 display:none —— 某些浏览器会因此暂停 video 解码，
+ * 导致 MediaPipe 读不到帧、手势失灵。
+ * 用 visibility + opacity 隐藏，video 元素仍在后台正常解码。
+ */
+#webcam-wrapper.preview-hidden {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+    transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+}
+
 #status-info {
     position: absolute;
     left: 0;
