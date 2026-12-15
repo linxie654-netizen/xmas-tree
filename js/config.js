@@ -107,23 +107,23 @@ export const CONFIG = {
     /**
      * 画质档位。
      *
-     * 螺旋粒子数下调：18000 粒挤在锥面上会互相叠加成白带，
-     * 反而不如 7000 粒清晰。加色混合下「少而精」比「多而糊」好看。
+     * 填充率优化后重新标定（粒子 42px→22px、Bloom 半分辨率、
+     * 片元去掉十字星芒），所以现在能放更多粒子而更流畅。
      */
     quality: {
-        high:   { foliage: 52000, lights: 11000, ornaments: 480, glow: 800, dust: 3600, stars: 5200, meteors: 26, pixelRatio: 2,   bloom: true },
-        medium: { foliage: 32000, lights: 7000,  ornaments: 360, glow: 560, dust: 2200, stars: 3400, meteors: 18, pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 18000, lights: 4500,  ornaments: 260, glow: 400, dust: 1200, stars: 2000, meteors: 12, pixelRatio: 1,   bloom: false },
+        high:   { foliage: 68000, lights: 14000, ornaments: 380, glow: 900, dust: 4200, stars: 6000, meteors: 26, pixelRatio: 2,    bloom: true },
+        medium: { foliage: 42000, lights: 9000,  ornaments: 300, glow: 640, dust: 2600, stars: 4000, meteors: 18, pixelRatio: 1.75, bloom: true },
+        low:    { foliage: 22000, lights: 5500,  ornaments: 220, glow: 420, dust: 1400, stars: 2400, meteors: 12, pixelRatio: 1.25, bloom: false },
     },
 
     particles: {
         // 各层数量由 applyQuality() 在启动时按设备填入
         treeHeight: 24,
         treeRadius: 8,
-        leafSize: 0.20,          // 着色器里再乘 620/dist，实际屏幕上是 1.6~4px
-        lightSize: 0.42,         // 螺旋灯带要看得见金色光带
+        leafSize: 0.22,          // 着色器里再乘 620/dist，实际屏幕上是 1.6~4px
+        lightSize: 0.46,         // 螺旋灯带要看得见金色光带
         spiralTurns: 11,         // 金色螺旋绕 11 圈，从树底到树顶
-        spiralTopT: 0.90,        // 螺旋终点（占树高比例），留出树尖到星星的空隙
+        spiralTopT: 0.92,        // 螺旋终点（占树高比例），留出树尖到星星的空隙
     },
 
     render: {
@@ -142,9 +142,9 @@ export const CONFIG = {
          *  - threshold 0.78：只有真正高光的部分（星星、灯带芯）才泛光
          *  - radius 0.45：光晕收得紧一些，不糊
          */
-        strength: 0.35,
-        radius: 0.45,
-        threshold: 0.78,
+        strength: 0.28,
+        radius: 0.40,
+        threshold: 0.86,
     },
 
     camera: {
