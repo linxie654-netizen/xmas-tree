@@ -111,9 +111,9 @@ export const CONFIG = {
      * 片元去掉十字星芒），所以现在能放更多粒子而更流畅。
      */
     quality: {
-        high:   { foliage: 68000, lights: 14000, ornaments: 200, glow: 900, dust: 4200, stars: 6000, meteors: 26, pixelRatio: 2,    bloom: true },
-        medium: { foliage: 42000, lights: 9000,  ornaments: 150, glow: 640, dust: 2600, stars: 4000, meteors: 18, pixelRatio: 1.75, bloom: true },
-        low:    { foliage: 22000, lights: 5500,  ornaments: 110, glow: 420, dust: 1400, stars: 2400, meteors: 12, pixelRatio: 1.25, bloom: false },
+        high:   { foliage: 68000, lights: 14000, ornaments: 200, glow: 900, dust: 4200, stars: 6000, meteors: 40, pixelRatio: 2,    bloom: true },
+        medium: { foliage: 42000, lights: 9000,  ornaments: 150, glow: 640, dust: 2600, stars: 4000, meteors: 28, pixelRatio: 1.75, bloom: true },
+        low:    { foliage: 22000, lights: 5500,  ornaments: 110, glow: 420, dust: 1400, stars: 2400, meteors: 18, pixelRatio: 1.25, bloom: false },
     },
 
     particles: {
