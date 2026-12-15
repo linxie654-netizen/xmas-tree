@@ -275,8 +275,17 @@ const meteorVertex = /* glsl */ `
          * 现在整体压到原来的 45%，头部最大约 4px，
          * 尾部 0.08 倍，配合 40 个点连成细光带。
          */
-        float size = mix(0.08, 1.0, pow(aAlpha, 0.55)) * aSize * aBright * 0.45;
-        gl_PointSize = clamp(size * uPixelRatio * (300.0 / max(1.0, -mv.z)), 1.0, 11.0);
+        /**
+         * 点尺寸：头部 1.0、尾部 0.02。
+         *
+         * 之前尾部 0.08 + clamp 下限 1.0，导致尾部点直径固定 1px，
+         * 而点间距随拖尾变长而增大 → 断成一串圆点（实测截图可见）。
+         *
+         * 现在：尾部缩到 0.02，clamp 下限 0.6，
+         * 配合 90 个点，相邻点直径 > 间距，视觉上连成连续光带。
+         */
+        float size = mix(0.02, 1.0, pow(aAlpha, 0.42)) * aSize * aBright * 0.38;
+        gl_PointSize = clamp(size * uPixelRatio * (300.0 / max(1.0, -mv.z)), 0.6, 9.0);
     }
 `;
 
@@ -306,7 +315,7 @@ const meteorFragment = /* glsl */ `
 
 /** 拖尾点数：越多越连续（40 点 × 26 条 = 1040 个顶点，开销可忽略） */
 /** 拖尾点数：60 点连成更连续的细长光带 */
-const TRAIL_LEN = 60;
+const TRAIL_LEN = 90;
 const METEOR_TINTS = [
     [1.0, 0.94, 0.76],  // 金
     [1.0, 1.0, 1.0],    // 银白
@@ -382,7 +391,11 @@ class Meteor {
          * 拖尾长度：这是「好看」的关键。
          * 之前 16~38，太短像小亮点。现在 28~70，形成长划痕。
          */
-        this.length = (28 + Math.random() * 42) * (1 + intensity * 0.6) * (isBig ? 2.4 : 1);
+        /**
+         * 拖尾长度：配合 90 个点。
+         * 长度 18~42 → 点间距 0.2~0.47，点径覆盖后连成连续光带。
+         */
+        this.length = (18 + Math.random() * 24) * (1 + intensity * 0.5) * (isBig ? 2.0 : 1);
         this.brightness = (1.3 + Math.random() * 0.9) * depthBright * (isBig ? 2.4 : 1);
         this.size = depthSize * (isBig ? 1.6 : 1);
         this.life = 1.4 + Math.random() * 1.4 + (isBig ? 0.8 : 0);
