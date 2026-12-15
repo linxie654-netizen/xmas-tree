@@ -2,21 +2,29 @@
  * 圣诞树：三层粒子 + 挂球 + 星星 + 礼物盒 + 地面光晕。
  *
  * 层次（自内向外）：
- *  1. LEAF     深→亮绿的树叶粒子，密实成型，勾出圆锥轮廓
- *  2. LIGHT    金色螺旋灯带，绕树一圈圈往上
- *  3. ORNAMENT 红/金/蓝/粉/银 挂球，大小不一，带高光
- *  4. DUST     金色微尘（散开时才明显）
+ *  1. LEAF     树身主色粒子（默认绿，可换白/红/金/蓝/粉），密实成型
+ *  2. LIGHT    螺旋灯带，绕树一圈圈往上
+ *  3. ORNAMENT 彩色挂球，大小不一
+ *  4. DUST     微尘（散开时才明显）
  * 全部走 InstancedMesh，draw call 与粒子数无关。
+ *
+ * 树色切换只重刷 instanceColor，不重建几何体 —— 瞬时完成。
  */
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG, STATE, currentTheme } from './config.js';
 import { mainGroup, camera, clock, scene } from './scene.js';
 import { Particle, particleSystem, registerInstancedMesh } from './particle.js';
 
 let star = null;
 let starGlow = null;
 let groundGlow = null;
+let groundReflection = null;
 let giftGroup = null;
+
+/** 各层的 InstancedMesh 引用，换色时要重刷它们的 instanceColor */
+let foliageMesh = null;
+let lightMesh = null;
+let ornamentMesh = null;
 
 export function createTree() {
     createFoliage();
@@ -27,7 +35,7 @@ export function createTree() {
     createGroundGlow();
 }
 
-/* ---------------- 1. 树叶粒子（绿色为主） ---------------- */
+/* ---------------- 1. 树叶粒子（树身主色） ---------------- */
 
 function createFoliage() {
     const count = CONFIG.particles.foliage;
@@ -51,55 +59,130 @@ function createFoliage() {
     });
 
     const instanced = makeInstancedMesh(geometry, material, count, true);
-
-    const dark = new THREE.Color(CONFIG.colors.leafDark);
-    const mid = new THREE.Color(CONFIG.colors.leafMid);
-    const light = new THREE.Color(CONFIG.colors.leafLight);
-    const confetti = CONFIG.colors.confetti.map((c) => new THREE.Color(c));
-    const color = new THREE.Color();
-    // 树顶专用深绿：additive 叠加后正好呈中绿，不会爆白
-    const TOP_COLOR = new THREE.Color(0x063d13);
+    foliageMesh = instanced;
 
     for (let i = 0; i < count; i++) {
         const holder = new THREE.Object3D();
         holder.scale.setScalar(0.55 + Math.random() * 0.9);
         holder.rotation.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
-        const p = new Particle(holder, 'LEAF', false, { mesh: instanced, index: i });
-        particleSystem.push(p);
+        particleSystem.push(new Particle(holder, 'LEAF', false, { mesh: instanced, index: i }));
+    }
 
-        // 高度决定绿色深浅（越高越亮），再随机掺碎彩，形成视频那种彩色颗粒带
-        const h = CONFIG.particles.treeHeight;
+    paintFoliage();
+}
+
+/**
+ * 给树叶上色（初始化 & 换主题都走这里）。
+ *
+ * 颜色规则：
+ *  - 高度越高越亮（受光）
+ *  - 约 16% 的颗粒用碎彩点缀，避免整棵树一个色
+ *  - 顶部（t > 0.82）改用主题深色并压暗：additive 下锥尖叠十几个粒子
+ *    就会逼近白色，必须靠颜色抵消
+ */
+function paintFoliage() {
+    if (!foliageMesh) return;
+
+    const theme = currentTheme();
+    const dark = new THREE.Color(theme.leafDark);
+    const mid = new THREE.Color(theme.leafMid);
+    const light = new THREE.Color(theme.leafLight);
+    const confetti = theme.confetti.map((c) => new THREE.Color(c));
+    const topColor = new THREE.Color(theme.leafDark).multiplyScalar(0.55);
+    const color = new THREE.Color();
+
+    const h = CONFIG.particles.treeHeight;
+    const leaves = particleSystem.filter((p) => p.type === 'LEAF');
+
+    for (let i = 0; i < leaves.length; i++) {
+        const p = leaves[i];
         const t = (p.posTree.y + h / 2) / h;
         const mix = Math.min(1, Math.max(0, t * 0.85 + Math.random() * 0.3));
+
         if (mix < 0.45) color.copy(dark).lerp(mid, mix / 0.45);
         else color.copy(mid).lerp(light, (mix - 0.45) / 0.55);
 
-        // 绿色要够亮才看得出"树"
-        color.multiplyScalar(0.95 + Math.random() * 0.35);
-
         /**
-         * 树顶（t > 0.82）改用深绿色并压暗。
+         * 亮度补偿。
          *
-         * additive 混合下，同一像素被十几个小粒子叠过就会逼近白色，
-         * 与粒子本身颜色无关 —— 锥尖半径小，这是必然结果。
-         * 所以顶部直接换成深绿 + 低亮度，叠起来正好是中绿。
+         * 人眼对绿色的亮度感知远高于红/蓝，additive 叠加后同样是 0.5 的强度，
+         * 绿色看起来正常，红色却偏暗。所以按主题给一个增益，
+         * 让六种颜色在屏幕上的「明度」尽量一致。
          */
+        color.multiplyScalar((0.95 + Math.random() * 0.35) * (theme.gain || 1));
+
         if (t > 0.82) {
-            const k = (t - 0.82) / 0.18; // 0.82→0, 1.0→1
-            color.lerp(TOP_COLOR, Math.min(1, k * 1.35));
+            const k = (t - 0.82) / 0.18;
+            color.lerp(topColor, Math.min(1, k * 1.35));
             color.multiplyScalar(1 - k * 0.55);
         }
 
-        // 约 16% 的颗粒改成彩色点缀（红/金/蓝/粉/白），别整棵树一个色
-        if (Math.random() < 0.16) {
+        // 碎彩点缀：红色主题下白色会显得发粉，所以比例降一点
+        const confettiChance = STATE.theme === 'red' ? 0.1 : 0.16;
+        if (Math.random() < confettiChance) {
             color.copy(confetti[(Math.random() * confetti.length) | 0]);
             color.multiplyScalar(0.55);
             if (t > 0.82) color.multiplyScalar(0.5);
         }
 
-        instanced.setColorAt(i, color);
+        foliageMesh.setColorAt(i, color);
     }
-    if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
+
+    if (foliageMesh.instanceColor) foliageMesh.instanceColor.needsUpdate = true;
+}
+
+/** 挂球换色。 */
+function paintOrnaments() {
+    if (!ornamentMesh) return;
+    const theme = currentTheme();
+    const palette = theme.ornaments.map((c) => new THREE.Color(c));
+    const ornaments = particleSystem.filter((p) => p.type === 'ORNAMENT');
+    for (let i = 0; i < ornaments.length; i++) {
+        ornamentMesh.setColorAt(i, palette[i % palette.length]);
+    }
+    if (ornamentMesh.instanceColor) ornamentMesh.instanceColor.needsUpdate = true;
+}
+
+/**
+ * 切换树色主题（UI / 按键调用）。
+ * 只重刷颜色，不重建几何体，所以是瞬时的。
+ */
+export function applyTheme(name) {
+    if (!CONFIG.themes[name]) return STATE.theme;
+    STATE.theme = name;
+    CONFIG.activeTheme = name;
+
+    const theme = CONFIG.themes[name];
+
+    paintFoliage();
+    paintOrnaments();
+
+    // 灯带颜色
+    if (lightMesh && lightMesh.material) {
+        lightMesh.material.color.setHex(theme.light);
+    }
+
+    // 地面光晕 / 倒影
+    if (groundGlow && groundGlow.material) {
+        groundGlow.material.color.setHex(theme.ground);
+    }
+    if (groundReflection && groundReflection.material) {
+        groundReflection.material.color.setHex(theme.light);
+    }
+
+    // 星星光晕跟着主色调走
+    if (starGlow && starGlow.material) {
+        starGlow.material.color.setHex(theme.light);
+    }
+
+    return STATE.theme;
+}
+
+/** 循环切到下一个主题，返回新主题名。 */
+export function cycleTheme() {
+    const names = Object.keys(CONFIG.themes);
+    const i = names.indexOf(STATE.theme);
+    return applyTheme(names[(i + 1) % names.length]);
 }
 
 /* ---------------- 2. 金色螺旋灯带 ---------------- */
@@ -110,7 +193,7 @@ function createLights() {
 
     const geometry = new THREE.SphereGeometry(CONFIG.particles.lightSize, 10, 8);
     const material = new THREE.MeshBasicMaterial({
-        color: 0xffc93c,   // 偏金的暖黄，别用纯白（纯白会被 Bloom 冲成一片）
+        color: currentTheme().light,   // 偏金的暖黄，别用纯白（纯白会被 Bloom 冲成一片）
         transparent: true,
         opacity: 0.95,
         blending: THREE.AdditiveBlending,
@@ -119,6 +202,7 @@ function createLights() {
     });
 
     const instanced = makeInstancedMesh(geometry, material, count, false);
+    lightMesh = instanced;
 
     for (let i = 0; i < count; i++) {
         const holder = new THREE.Object3D();
@@ -153,7 +237,8 @@ function createOrnaments() {
     });
 
     const instanced = makeInstancedMesh(geometry, material, count, false);
-    const palette = CONFIG.colors.ornaments.map((c) => new THREE.Color(c));
+    ornamentMesh = instanced;
+    const palette = currentTheme().ornaments.map((c) => new THREE.Color(c));
 
     for (let i = 0; i < count; i++) {
         const holder = new THREE.Object3D();
@@ -220,7 +305,7 @@ function createStar() {
     const glowTexture = makeGlowTexture();
     const glowMat = new THREE.SpriteMaterial({
         map: glowTexture,
-        color: 0xffd97a,
+        color: currentTheme().light,
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -286,6 +371,7 @@ function createGifts() {
 }
 
 function createGroundGlow() {
+    const theme = currentTheme();
     // 地面光晕：一个躺平的径向渐变面片，additive 叠加，让树像站在发光地面上
     const texture = makeGlowTexture(true);
     const geometry = new THREE.PlaneGeometry(46, 46);
@@ -295,16 +381,16 @@ function createGroundGlow() {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         opacity: 0.5,
-        color: 0x6fd08a,
+        color: theme.ground,
     });
     groundGlow = new THREE.Mesh(geometry, material);
     groundGlow.rotation.x = -Math.PI / 2;
     groundGlow.position.y = -CONFIG.particles.treeHeight / 2 - 0.2;
     mainGroup.add(groundGlow);
 
-    // 地面倒影：把树的颜色淡淡反在地面（用一个大一点的椭圆 + 低透明度）
+    // 地面倒影：把树的颜色淡淡反在地面
     const reflTex = makeGlowTexture(true);
-    const refl = new THREE.Mesh(
+    groundReflection = new THREE.Mesh(
         new THREE.PlaneGeometry(30, 30),
         new THREE.MeshBasicMaterial({
             map: reflTex,
@@ -312,12 +398,12 @@ function createGroundGlow() {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             opacity: 0.22,
-            color: 0xffd166,
+            color: theme.light,
         })
     );
-    refl.rotation.x = -Math.PI / 2;
-    refl.position.y = -CONFIG.particles.treeHeight / 2 - 0.15;
-    mainGroup.add(refl);
+    groundReflection.rotation.x = -Math.PI / 2;
+    groundReflection.position.y = -CONFIG.particles.treeHeight / 2 - 0.15;
+    mainGroup.add(groundReflection);
 }
 
 /* ---------------- 6. 金色微尘 ---------------- */
