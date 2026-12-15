@@ -147,10 +147,10 @@ export function addPhotoToScene(texture, name = '', url = '') {
     const photoW = aspect >= 1 ? 1.05 : 1.05 * aspect;
     const photoH = aspect >= 1 ? 1.05 / aspect : 1.05;
 
-    const photo = new THREE.Mesh(
-        PHOTO_GEO,
-        new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, toneMapped: false })
-    );
+    const photoMat = new THREE.MeshBasicMaterial({
+        map: texture, side: THREE.DoubleSide, toneMapped: false,
+    });
+    const photo = new THREE.Mesh(PHOTO_GEO, photoMat);
     photo.scale.set(photoW, photoH, 1);
     photo.position.z = 0.02;
     group.add(photo);
@@ -186,16 +186,17 @@ export function addPhotoToScene(texture, name = '', url = '') {
         shell,
         highlight,
         frame,
+        photoMat,
         name,
         url,
         aspect,
-        // 排布参数
         ringRadius: 1,
         ringAngle: 0,
         ringY: 0,
         bobPhase: Math.random() * Math.PI * 2,
-        // 放大插值
         scale: 1,
+        pinchSpeed: 0,
+        spinAngle: 0,
     };
     bubbles.push(bubble);
 
@@ -238,8 +239,13 @@ export function updatePhotoLayout() {
 }
 
 /**
- * 每帧更新气泡：绕树漂浮 + 放大/缩回。
- * 数量少（≤120），这里用普通 Mesh 完全够用。
+ * 每帧更新气泡：绕树漂浮 + 放大/缩回 + 捏合速度驱动的动态效果。
+ *
+ * 捏合速度（target.userData.pinchSpeed）决定：
+ *  - 放大倍率上限（捏得越快，能推到越大）
+ *  - 自转速度
+ *  - 颜色变化速度
+ *  - 周围粒子的爆发强度
  */
 export function updatePhotoBubbles(dt, mode) {
     if (!bubbles.length) return;
@@ -251,13 +257,26 @@ export function updatePhotoBubbles(dt, mode) {
         const b = bubbles[i];
         const isFocused = mode === 'FOCUS' && b.group === focusTarget;
 
-        // ---- 目标缩放 ----
-        let want = 1;
-        if (isFocused) want = 4.6;
-        else if (mode === 'SCATTER') want = 1.4;
-        else if (mode === 'BURST') want = 1.2;
+        // ---- 捏合速度：平滑衰减，松手后自然回落 ----
+        const rawSpeed = b.group.userData.pinchSpeed || 0;
+        b.pinchSpeed = (b.pinchSpeed || 0) * Math.exp(-2.6 * dt) + rawSpeed * (1 - Math.exp(-8 * dt));
+        // 归一化到 0..1（rate 实际范围约 0..1.5）
+        const sp = Math.min(1, b.pinchSpeed / 1.2);
 
-        b.scale += (want - b.scale) * (1 - Math.exp(-5 * dt));
+        // ---- 目标缩放：捏得越快推得越大 ----
+        let want = 1;
+        if (isFocused) {
+            // 基础 4.2，最快可到 6.5（有上限，不会飞出屏幕）
+            want = 4.2 + sp * 2.3;
+        } else if (mode === 'SCATTER') {
+            want = 1.4;
+        } else if (mode === 'BURST') {
+            want = 1.2;
+        }
+
+        b.scale += (want - b.scale) * (1 - Math.exp(-6 * dt));
+        // 硬上限，防止极端手势把照片推出屏幕
+        b.scale = Math.min(b.scale, 6.8);
         b.group.scale.setScalar(b.scale);
 
         // ---- 放大时藏泡泡壳、露金框 ----
@@ -269,16 +288,40 @@ export function updatePhotoBubbles(dt, mode) {
 
         // ---- 位置 ----
         if (isFocused) {
-            // 放到相机前方居中
-            const dist = 18;
+            /**
+             * 放到相机前方居中。
+             * 距离随缩放自适应：照片越大，相机越远，避免占满屏幕。
+             */
+            const dist = 15 + b.scale * 1.5;
             const target = new THREE.Vector3();
             camera.getWorldDirection(target);
             target.multiplyScalar(dist).add(camera.position);
-            // 转回 mainGroup 局部坐标
             b.group.position.copy(mainGroup.worldToLocal(target.clone()));
+
+            // 自转：捏得越快转得越快
+            b.spinAngle = (b.spinAngle || 0) + sp * 3.4 * dt;
+            // 绕 Z 轴轻微摆动（照片自身旋转）
+            b.group.rotation.z = Math.sin(b.spinAngle) * 0.14 * (0.3 + sp);
+
             b.group.lookAt(camera.position);
+            // lookAt 会覆盖 rotation，所以旋转要在 lookAt 之后叠加
+            b.group.rotateZ(Math.sin(b.spinAngle) * 0.12 * (0.3 + sp));
+
+            // 颜色变化：捏得越快，色相偏移越明显
+            if (b.photoMat) {
+                const hueShift = Math.sin(t * (1 + sp * 5)) * sp * 0.5;
+                b.photoMat.color.setHSL(
+                    (0.5 + hueShift * 0.35 + 1) % 1,
+                    sp * 0.55,
+                    0.5 + sp * 0.12
+                );
+            }
+
+            // 金框随速度变亮
+            if (b.frame && b.frame.material) {
+                b.frame.material.color.setHSL(0.12, 0.85, 0.6 + sp * 0.3);
+            }
         } else if (mode === 'TREE' || mode === 'FOCUS') {
-            // 绕树漂浮
             b.ringAngle += CONFIG.photos.orbitSpeed * dt;
             const bob = Math.sin(t * CONFIG.photos.bobSpeed + b.bobPhase) * CONFIG.photos.bobAmplitude;
             b.group.position.set(
@@ -287,8 +330,11 @@ export function updatePhotoBubbles(dt, mode) {
                 Math.sin(b.ringAngle) * b.ringRadius
             );
             b.group.lookAt(camera.position);
+
+            // 非放大状态：恢复原色
+            if (b.photoMat) b.photoMat.color.setRGB(1, 1, 1);
+            b.group.rotation.z = 0;
         }
-        // SCATTER / BURST 时保持原位（由树身粒子表现散开）
     }
 }
 
