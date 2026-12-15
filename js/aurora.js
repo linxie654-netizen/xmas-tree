@@ -1,36 +1,25 @@
 /**
- * 极光（Aurora Borealis）。
+ * 极光（Aurora Borealis）—— 帘幕版。
  *
- * 实现方式：一个跟随相机的「天空盒四边形」，
- * 用 fragment shader 程序化生成极光带。
+ * 设计依据（真实极光摄影的共同特征）：
+ *  1. 一条横贯天空的**连续帘幕**，不是离散光斑
+ *  2. 帘幕有明确的下沿（亮、锐利）和上沿（渐隐）
+ *  3. 帘幕内部有大量**垂直细丝**（这是极光最标志性的特征）
+ *  4. 颜色：下沿翠绿 → 中部青蓝 → 上沿紫红
+ *  5. 整体缓慢横向漂移，细丝轻微摇曳
  *
- * 为什么不用球体：
- * 球体几何在 y 方向有顶点接缝，`discard` 会在接缝处产生
- * 水平硬边（实测截图里画面被切成两半）。
- * 用一个始终正对相机的平面 + 射线方向重建，完全无接缝。
- *
- * 极光的视觉特征（参考真实极光照片）：
- *  - 垂直帘幕状光带，底部亮、顶部渐隐
- *  - 青绿 / 翠绿为主色，边缘带紫红
- *  - 缓慢流动、呼吸、摇曳
- *  - 叠加在星空之上，不遮挡前面的树
- *
- * 全部在 GPU 算，CPU 每帧只写 1 个 uniform（uTime）。
+ * 关键设计决策（踩过的坑）：
+ *  - 不能用「高频正弦」做光线，会变成规律椭圆光斑
+ *  - 帘幕形状必须由低频噪声决定（大尺度起伏）
+ *  - 垂直细丝用「沿 x 的高频噪声」而不是 sin，
+ *    因为 sin 太规律，噪声才有自然的粗细不均
  */
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
 
 const vertexShader = /* glsl */ `
     varying vec2 vUv;
-
     void main() {
         vUv = uv;
-        /**
-         * 全屏四边形：把顶点直接放到裁剪空间的最远处（z=0.9999）。
-         *
-         * 这样它永远填满整个视野、永远在所有物体之后，
-         * 不受相机位置/旋转影响，也不会有球体接缝。
-         */
         gl_Position = vec4(position.xy, 0.9999, 1.0);
     }
 `;
@@ -47,9 +36,10 @@ const fragmentShader = /* glsl */ `
 
     varying vec2 vUv;
 
-    /* ---- 2D 噪声 ---- */
     float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
     }
 
     float noise(vec2 p) {
@@ -57,7 +47,7 @@ const fragmentShader = /* glsl */ `
         vec2 f = fract(p);
         vec2 u = f * f * (3.0 - 2.0 * f);
         return mix(
-            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
             u.y
         );
@@ -75,85 +65,121 @@ const fragmentShader = /* glsl */ `
     }
 
     void main() {
-        // 屏幕坐标 0..1
         vec2 uv = vUv;
 
         /**
-         * 天空区域：屏幕上半部分（uv.y > 0.42 的部分）。
-         * 用 smoothstep 做柔和过渡，避免硬边。
+         * 天空区域：屏幕上 58%。
+         *
+         * 关键：不能用硬 discard 在 horizon 处切一刀 ——
+         * 那会在 horizon 产生一条笔直的水平硬边（实测截图可见）。
+         *
+         * 改成用 smoothstep 做柔和的渐入，地平线附近自然淡出。
          */
-        float skyMask = smoothstep(0.40, 0.62, uv.y);
+        float horizon = 0.40;
+        float skyFade = smoothstep(horizon, horizon + 0.10, uv.y);
+        if (skyFade < 0.001) discard;
 
-        // 高度：0（地平线）到 1（天顶）
-        float height = clamp((uv.y - 0.42) / 0.58, 0.0, 1.0);
+        // h: 0（地平线）→ 1（天顶）
+        float h = clamp((uv.y - horizon) / (1.0 - horizon), 0.0, 1.0);
 
-        float flow = uTime * 0.045;
+        // x: 按宽高比拉伸，让帘幕横向自然
+        float x = uv.x * (uResolution.x / max(1.0, uResolution.y));
+
+        float t = uTime * 0.06;   // 全局流速（很慢）
 
         /**
-         * 噪声输入：用屏幕 x 坐标 + 高度。
-         * 频率拉开，让帘幕有明显的垂直丝缕。
+         * ---------- 1. 帘幕轮廓（低频，决定大尺度起伏）----------
+         *
+         * 极光帘幕不是水平直线，而是有起伏的弧。
+         * 用低频 fbm 生成「帘幕中心线的高度偏移」。
          */
-        float x = uv.x * uResolution.x / max(1.0, uResolution.y);
+        float shape = fbm(vec2(x * 0.45 + t * 0.5, 0.0));
+        // 帘幕中心线：在 0.45 附近起伏 ±0.22
+        float centerLine = 0.45 + (shape - 0.5) * 0.45;
 
-        vec2 uv1 = vec2(x * 2.6 + flow, height * 3.2 - flow * 0.5);
-        vec2 uv2 = vec2(x * 5.4 - flow * 1.3, height * 6.0 + flow * 0.35);
-        vec2 uv3 = vec2(x * 9.0 + flow * 2.1, height * 9.0);
-
-        float band1 = fbm(uv1);
-        float band2 = fbm(uv2);
-        float band3 = fbm(uv3);
-
-        float curtain = band1 * 0.5 + band2 * 0.32 + band3 * 0.18;
+        // 帘幕厚度
+        float thickness = 0.34 + shape * 0.14;
 
         /**
-         * 垂直衰减：极光在「中高空」最亮，天顶渐隐。
-         * 用两个 smoothstep 相乘，形成一条水平亮带。
+         * 帘幕遮罩：以 centerLine 为中心的带状区域，
+         * 下沿锐利、上沿柔和（真实极光就是这样）。
          */
-        float lowFade = smoothstep(0.0, 0.22, height);       // 地平线附近淡出
-        float highFade = 1.0 - smoothstep(0.55, 1.0, height); // 天顶淡出
-        float vertical = lowFade * highFade;
+        float below = h - centerLine;
+        float mask;
+        if (below < 0.0) {
+            // 下沿：快速衰减（锐利边缘）
+            mask = 1.0 - smoothstep(0.0, thickness * 0.45, -below);
+        } else {
+            // 上沿：缓慢衰减（柔和渐隐）
+            mask = 1.0 - smoothstep(0.0, thickness, below);
+        }
+        mask = pow(clamp(mask, 0.0, 1.0), 1.3);
 
         /**
-         * 帘幕褶皱：垂直丝缕感。
+         * ---------- 2. 垂直细丝（极光的标志性特征）----------
+         *
+         * 用「沿 x 的高频噪声 + 时间漂移」生成，
+         * 每个 x 位置的细丝强度不同 → 自然的粗细不均。
+         *
+         * 关键：噪声的 y 输入要很小（细丝是垂直的，
+         * 沿高度方向几乎不变），否则会变成斑块。
          */
-        float ripple = 0.45 + 0.55 * sin(x * 11.0 + flow * 6.0 + band1 * 9.0);
+        float strandNoise = fbm(vec2(x * 26.0 + t * 2.2, h * 0.35));
+        float strandNoise2 = fbm(vec2(x * 52.0 - t * 3.1, h * 0.2));
 
-        float aurora = curtain * vertical * (0.4 + 0.6 * ripple);
+        // 细丝强度：两个尺度叠加
+        float strands = strandNoise * 0.6 + strandNoise2 * 0.4;
 
         /**
-         * 阈值：只保留强光部分。
+         * 提升对比：让细丝之间有明显的暗间隙。
+         * 用 smoothstep 压暗低值区。
          */
-        aurora = smoothstep(0.12, 0.68, aurora);
-        aurora *= skyMask;
-
-        if (aurora < 0.002) discard;
+        strands = smoothstep(0.28, 0.78, strands);
+        // 再乘一个缓慢起伏的包络，避免整条帘幕亮度均匀
+        strands *= 0.55 + 0.45 * fbm(vec2(x * 5.0 + t * 0.8, 0.0));
 
         /**
-         * 颜色分层（真实极光）：
-         *  - 低处：翠绿
-         *  - 中部：青蓝
-         *  - 高处：紫红
+         * ---------- 3. 合成 ----------
          */
-        float mixAB = smoothstep(0.1, 0.5, height);
-        float mixBC = smoothstep(0.5, 0.9, height);
+        float aurora = mask * strands;
+
+        // 地平线柔和淡出（不用 discard，避免硬边）
+        aurora *= skyFade;
+
+        /**
+         * 亮度提升：之前太暗（几乎看不见）。
+         */
+        aurora *= 2.2;
+
+        if (aurora < 0.004) discard;
+
+        /**
+         * ---------- 4. 颜色 ----------
+         * 按高度分层，另外下沿加洋红底边。
+         */
+        float mixAB = smoothstep(0.25, 0.62, h);
+        float mixBC = smoothstep(0.62, 1.0, h);
 
         vec3 col = mix(uColorA, uColorB, mixAB);
         col = mix(col, uColorC, mixBC * 0.85);
 
-        col *= 0.5 + aurora * 1.6;
-        col *= uIntensity * aurora;
+        // 帘幕下沿的洋红（真实极光常见）
+        float bottomEdge = 1.0 - smoothstep(0.0, 0.14, abs(below) + 0.02);
+        col += vec3(0.5, 0.06, 0.28) * bottomEdge * 0.45;
 
-        gl_FragColor = vec4(col, aurora * uIntensity * 0.9);
+        // 亮度
+        col *= 0.7 + aurora * 1.8;
+        col *= uIntensity;
+
+        float alpha = aurora * uIntensity * 0.95;
+
+        gl_FragColor = vec4(col * alpha, alpha);
     }
 `;
 
 let auroraMesh = null;
 let auroraMat = null;
 
-/**
- * 创建极光层。
- * 用一个全屏四边形挂在相机上，永远填满视野，无接缝。
- */
 export function createAurora(parent) {
     const geo = new THREE.PlaneGeometry(2, 2);
 
@@ -163,10 +189,10 @@ export function createAurora(parent) {
         uniforms: {
             uTime: { value: 0 },
             uIntensity: { value: 1.0 },
-            uColorA: { value: new THREE.Color(0x2effa0) },
-            uColorB: { value: new THREE.Color(0x36c8ff) },
-            uColorC: { value: new THREE.Color(0xb45cff) },
-            uResolution: { value: new THREE.Vector2(1280, 720) },
+            uColorA: { value: new THREE.Color(0x18ff96) },
+            uColorB: { value: new THREE.Color(0x2ad4ff) },
+            uColorC: { value: new THREE.Color(0xc44cff) },
+            uResolution: { value: new THREE.Vector2(1920, 1080) },
         },
         transparent: true,
         depthWrite: false,
@@ -175,7 +201,7 @@ export function createAurora(parent) {
     });
 
     auroraMesh = new THREE.Mesh(geo, auroraMat);
-    auroraMesh.renderOrder = -1000;   // 最先画（背景）
+    auroraMesh.renderOrder = -1000;
     auroraMesh.frustumCulled = false;
     parent.add(auroraMesh);
 
@@ -183,28 +209,25 @@ export function createAurora(parent) {
     return auroraMesh;
 }
 
-/** 窗口尺寸变化时更新 */
 export function updateAuroraResolution(w, h) {
     if (auroraMat) auroraMat.uniforms.uResolution.value.set(w, h);
 }
 
-/** 每帧更新 */
 export function updateAurora(time, morph = 0) {
     if (!auroraMat) return;
     auroraMat.uniforms.uTime.value = time;
-    auroraMat.uniforms.uIntensity.value = 1.0 - morph * 0.55;
+    auroraMat.uniforms.uIntensity.value = 1.0 - morph * 0.5;
 }
 
-/** 主题切换时改极光配色 */
 export function setAuroraColors(theme) {
     if (!auroraMat) return;
     const map = {
-        green: [0x2effa0, 0x36c8ff, 0xb45cff],
-        white: [0x9ff0ff, 0x7fd0ff, 0xd8b8ff],
-        red: [0x4affa8, 0x36c8ff, 0xff5c8a],
-        gold: [0x7effc0, 0xffd166, 0xff8a3c],
-        blue: [0x2effa0, 0x3a8fff, 0x8a5cff],
-        rose: [0x5effc8, 0xff8ac8, 0xc45cff],
+        green: [0x18ff96, 0x2ad4ff, 0xc44cff],
+        white: [0x8ff0ff, 0x6ec8ff, 0xd8a8ff],
+        red: [0x2effa0, 0x2ad4ff, 0xff4c7a],
+        gold: [0x6effb8, 0xffd166, 0xff7a2c],
+        blue: [0x18ff96, 0x2a7fff, 0x9a4cff],
+        rose: [0x4effc0, 0xff7ac0, 0xc44cff],
     };
     const c = map[theme] || map.green;
     auroraMat.uniforms.uColorA.value.setHex(c[0]);
