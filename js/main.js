@@ -23,6 +23,7 @@ import { initUI, hideLoader, setStatus, onStartClick, bindFullscreenLauncher } f
 import { initDemo, isDemoMode, updateDemo } from './demo.js';
 import { initPerf, tickPerf } from './perf.js';
 import { initFullscreenPlayer, startFullscreen } from './fullscreen.js';
+import { initSceneFullscreen } from './scene-fullscreen.js';
 import { initTitle } from './title.js';
 
 /* ---- 渲染循环状态（模块级，避免每帧分配） ---- */
@@ -46,6 +47,7 @@ function boot() {
     initSky(mainGroup.parent || mainGroup);   // 星空挂在 scene 上，不随树转
     initPhotos();
     initFullscreenPlayer();
+    initSceneFullscreen();     // 场景全屏（圣诞树占满屏幕）
     initTitle();
     initUI();
     initPerf();
