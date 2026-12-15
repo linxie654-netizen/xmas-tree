@@ -2,17 +2,17 @@
  * 性能守护：采样真实帧率，掉帧就自动降档（粒子数、像素比、Bloom），只降不升。
  *
  * 目的很直接：普通电脑流畅、手机上别发烫卡死，用户不用手动调。
+ * 注意粒子已经全在 GPU，所以这里降的是 drawRange（少画一些）和像素比。
  */
 import { CONFIG, downgradeQuality } from './config.js';
 import { applyPixelRatio, setBloomEnabled } from './scene.js';
-import { setActiveCount } from './particle.js';
-import { updateSnowCount } from './snow.js';
+import { setParticleRatio } from './particles-gpu.js';
 
 const state = {
     frames: 0,
     elapsed: 0,
     downgrades: 0,
-    warmup: 2.2,       // 前 2 秒不判定（首帧编译着色器、下载资源都会拖低帧率）
+    warmup: 2.5,       // 前 2.5 秒不判定（首帧编译着色器、下载资源都会拖低帧率）
     ratio: 1,
     lastReport: '',
 };
@@ -24,6 +24,13 @@ export function initPerf() {
 
 /** 每帧调用（dt 秒）。 */
 export function tickPerf(dt, onDowngrade) {
+    // 页面失焦时降低负载：不采样，也不降档（避免误判）
+    if (document.hidden) {
+        state.frames = 0;
+        state.elapsed = 0;
+        return;
+    }
+
     state.elapsed += dt;
     state.frames++;
 
@@ -43,10 +50,9 @@ export function tickPerf(dt, onDowngrade) {
 
     state.downgrades++;
 
-    // 1) 先把粒子数量砍 30%（最省）
+    // 1) 先少画 30% 粒子（最省）
     state.ratio *= 0.7;
-    setActiveCount(state.ratio);
-    updateSnowCount(state.ratio);
+    setParticleRatio(state.ratio);
 
     // 2) 第二次降档同时降画质档位（像素比 + Bloom）
     if (state.downgrades >= 2) {
