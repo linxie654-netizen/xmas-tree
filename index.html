@@ -129,14 +129,10 @@
                 </div>
             </div>
 
-            <!-- 全屏照片 -->
+            <!-- 相框 -->
             <div class="panel-section">
-                <span class="panel-label">全屏相册</span>
-                <div class="btn-group">
-                    <button class="upload-btn" id="fs-btn" type="button" title="全屏播放照片（F）">
-                        <span class="btn-icon">🖼</span><span class="btn-text">全屏播放</span>
-                    </button>
-                </div>
+                <span class="panel-label">相框</span>
+                <div class="frame-row" id="frame-row"></div>
             </div>
 
             <!-- 自动播放 -->
@@ -153,8 +149,7 @@
                 <span class="panel-label">形态</span>
                 <div class="btn-group">
                     <button class="upload-btn" id="mode-tree" type="button">聚树</button>
-                    <button class="upload-btn" id="mode-scatter" type="button">散开</button>
-                    <button class="upload-btn" id="mode-burst" type="button">满天</button>
+                    <button class="upload-btn" id="mode-scatter" type="button">散开铺满</button>
                     <button class="upload-btn" id="mode-focus" type="button">看照片</button>
                 </div>
             </div>
@@ -169,28 +164,6 @@
                 <kbd>U</kbd> 收起面板 · <kbd>H</kbd> 全隐藏 · <kbd>T</kbd>/<kbd>S</kbd>/<kbd>B</kbd> 形态 · <kbd>F</kbd> 全屏 · <kbd>C</kbd> 换色 · <kbd>M</kbd> 音乐
             </p>
             <p class="hint-text touch-only">单指拖拽旋转 · 双指缩放</p>
-        </div>
-    </div>
-
-    <!-- 全屏照片播放器 -->
-    <div id="fs-player">
-        <div class="fs-stage">
-            <div class="fs-layer fs-img-a"></div>
-            <div class="fs-layer fs-img-b"></div>
-            <div class="fs-flash"></div>
-        </div>
-
-        <div class="fs-topbar">
-            <span class="fs-counter">1 / 1</span>
-            <button class="fs-btn fs-close" type="button" title="退出全屏（ESC）">✕</button>
-        </div>
-
-        <button class="fs-btn fs-nav fs-prev" type="button" title="上一张（←）">‹</button>
-        <button class="fs-btn fs-nav fs-next" type="button" title="下一张（→）">›</button>
-
-        <div class="fs-bottombar">
-            <span class="fs-caption"></span>
-            <span class="fs-tip">点击画面暂停 / 继续 · ESC 退出 · 移动鼠标显示控件</span>
         </div>
     </div>
 
