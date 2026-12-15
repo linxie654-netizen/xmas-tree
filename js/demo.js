@@ -1,14 +1,13 @@
 /**
- * 演示模式（?demo=1）：自动循环 聚成树 → 单手散开 → 双手满天 → 看照片。
+ * 演示模式（?demo=1）：自动循环 聚成树 → 散开铺满 → 看照片。
  * 投屏、录屏当背景用；会自动隐藏 UI。
  */
 import { STATE, setStateMode } from './config.js';
 
 const SEQUENCE = [
-    { mode: 'TREE', hold: 7 },
-    { mode: 'SCATTER', hold: 5 },
-    { mode: 'BURST', hold: 4 },
-    { mode: 'FOCUS', hold: 5 },
+    { mode: 'TREE', hold: 8 },
+    { mode: 'SCATTER', hold: 8 },
+    { mode: 'FOCUS', hold: 6 },
 ];
 
 let active = false;
