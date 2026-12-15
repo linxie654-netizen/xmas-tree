@@ -111,9 +111,9 @@ export const CONFIG = {
      * 片元去掉十字星芒），所以现在能放更多粒子而更流畅。
      */
     quality: {
-        high:   { foliage: 68000, lights: 14000, ornaments: 380, glow: 900, dust: 4200, stars: 6000, meteors: 26, pixelRatio: 2,    bloom: true },
-        medium: { foliage: 42000, lights: 9000,  ornaments: 300, glow: 640, dust: 2600, stars: 4000, meteors: 18, pixelRatio: 1.75, bloom: true },
-        low:    { foliage: 22000, lights: 5500,  ornaments: 220, glow: 420, dust: 1400, stars: 2400, meteors: 12, pixelRatio: 1.25, bloom: false },
+        high:   { foliage: 68000, lights: 14000, ornaments: 200, glow: 900, dust: 4200, stars: 6000, meteors: 26, pixelRatio: 2,    bloom: true },
+        medium: { foliage: 42000, lights: 9000,  ornaments: 150, glow: 640, dust: 2600, stars: 4000, meteors: 18, pixelRatio: 1.75, bloom: true },
+        low:    { foliage: 22000, lights: 5500,  ornaments: 110, glow: 420, dust: 1400, stars: 2400, meteors: 12, pixelRatio: 1.25, bloom: false },
     },
 
     particles: {
@@ -132,19 +132,19 @@ export const CONFIG = {
 
     bloom: {
         /**
-         * Bloom 参数（关键：不能过曝）
+         * Bloom 参数。
          *
-         * 之前 strength 0.85 / threshold 0.42 太低 —— 8 万粒子本身已经
-         * 很亮，泛光再叠上去整棵树糊成白团，绿色完全消失。
+         * 视频实测整体亮度只有 12~18（满值 255），画面太暗。
+         * 之前为了压过曝把 strength 砍到 0.28、threshold 提到 0.86，
+         * 结果几乎不泛光，整棵树失去「发光」感，还会越看越暗。
          *
-         * 现在：
-         *  - strength 0.35：只给一点点溢出，保留颜色
-         *  - threshold 0.78：只有真正高光的部分（星星、灯带芯）才泛光
-         *  - radius 0.45：光晕收得紧一些，不糊
+         * 现在重新平衡：strength 0.55 / threshold 0.62 / radius 0.55，
+         * 中高亮度粒子都能泛光，画面亮起来。
+         * 过曝靠降低粒子 alpha 控制，不再靠砍 Bloom。
          */
-        strength: 0.28,
-        radius: 0.40,
-        threshold: 0.86,
+        strength: 0.55,
+        radius: 0.55,
+        threshold: 0.62,
     },
 
     camera: {
