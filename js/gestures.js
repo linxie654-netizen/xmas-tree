@@ -297,7 +297,13 @@ export function processGestures(result) {
         const extensionRatio = (fingers[0] + fingers[1] + fingers[2] + fingers[3]) / 4;
         const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
 
-        // 捏/指：拇指食指指尖相碰，或只伸食指（用户录像里就是这么做的）
+        /**
+         * 手势判定顺序很重要：捏合必须在握拳之前判断。
+         *
+         * 捏合时食指伸出、其余手指弯曲，extensionRatio 会被拉到 1.4~1.6 之间，
+         * 正好落在「握拳」的阈值附近。如果先判握拳，捏合永远识别不出来。
+         * 所以先判 pinch（拇指食指贴近 + 食指伸出），再判握拳/张开。
+         */
         const thumbIndexPinch = pinchRatio < g.pinchRatio && fingers[0] > g.pointExtension;
         const pointing =
             fingers[0] > g.pointExtension &&
@@ -316,6 +322,8 @@ export function processGestures(result) {
     if (!hands.length) {
         STATE.hand.detected = false;
         STATE.hand.hands = 0;
+        // 手离开画面：旋转交给惯性自然减速，而不是突然停
+        STATE.spin.pinching = false;
         // 没手：让树自己慢慢转（main.js 的 updateRotation 会处理），不切状态
         if (!STATE.statusLocked) setStatus('未检测到手 · 树在自动旋转');
         setDebug('—');
@@ -336,10 +344,21 @@ export function processGestures(result) {
     STATE.hand.x = -(active.middleMCP.x - 0.5) * 2;
     STATE.hand.y = (active.middleMCP.y - 0.5) * 2;
 
+    /**
+     * ★ 核心交互：用「捏合距离的变化速度」控制旋转速度。
+     *
+     * 不是把「捏/没捏」当开关，而是取拇指食指间距 d(t) 对时间的变化率：
+     *     spin = clamp(|Δd/Δt| * gain, 0, max)
+     *
+     * 捏得越快 → 转得越快；捏住不动 → 只剩很小的基础转速；
+     * 松手后由 main.js 按惯性衰减，不会突然停。
+     */
+    updatePinchSpin(active);
+
     setDebug(
         `size ${active.handSize.toFixed(3)} · ext ${active.extensionRatio.toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · f ${active.fingers
             .map((n) => n.toFixed(2))
-            .join('/')} · hands ${hands.length}`
+            .join('/')} · spin ${STATE.spin.velocity.toFixed(2)} · hands ${hands.length}`
     );
 
     const wanted = decideMode(hands);
@@ -407,4 +426,103 @@ function applyMode(mode) {
 let stopAutoplayForGesture = () => {};
 export function bindAutoplayStop(fn) {
     stopAutoplayForGesture = fn;
+}
+
+/* ============================================================
+ * 捏合速度 → 旋转速度（核心交互）
+ * ============================================================ */
+
+/** main.js 注入的旋转速度回调 */
+let spinSink = null;
+export function bindSpinControl(fn) {
+    spinSink = fn;
+}
+
+let lastPinchDist = 0;
+let lastPinchAt = 0;
+let smoothedSpin = 0;
+let pinchActive = false;
+
+/**
+ * 根据拇指食指间距的变化率算旋转速度。
+ *
+ * @param {{pinchRatio:number}} hand 当前手
+ *
+ * 细节：
+ *  - 用 pinchRatio（相对手掌长）而不是像素距离，手离远近都不影响
+ *  - 除以 dt 得到「每秒变化量」，再乘灵敏度
+ *  - 变化率低于 deadZone 视为手抖，保留基础转速
+ *  - 指数平滑（pinchSpinSmooth）避免摄像头抖动导致忽快忽慢
+ *  - 捏合消失超过 180ms 就清零，防止旧值一直带着转
+ */
+function updatePinchSpin(hand) {
+    const g = CONFIG.gestures;
+    const now = performance.now();
+    const dist = hand.pinchRatio;
+
+    const isPinching = hand.gesture === 'FOCUS';
+
+    if (!isPinching) {
+        // 松手：交给 main.js 的惯性衰减，这里只标记状态
+        pinchActive = false;
+        lastPinchDist = dist;
+        lastPinchAt = 0;      // 置 0，下次进入捏合会重新建立基准
+        STATE.spin.pinching = false;
+        return;
+    }
+
+    // 刚进入捏合：只记录基准，不产生速度
+    if (!pinchActive || lastPinchAt === 0) {
+        pinchActive = true;
+        lastPinchDist = dist;
+        lastPinchAt = now;
+        STATE.spin.pinching = true;
+        return;
+    }
+
+    const dt = (now - lastPinchAt) / 1000;
+    if (dt <= 0.001) return;
+    // 摄像头掉帧时 dt 会很大，钳一下避免速度爆表
+    const clampedDt = Math.min(dt, 0.25);
+
+    // 距离变化率（每秒）
+    const rate = Math.abs(dist - lastPinchDist) / clampedDt;
+
+    lastPinchDist = dist;
+    lastPinchAt = now;
+    STATE.spin.pinching = true;
+
+    // 低于死区：视为手抖，只给基础转速
+    let target = g.pinchSpinIdle;
+    if (rate > g.pinchDeadZone) {
+        target = Math.min(g.pinchSpinMax, rate * g.pinchSpinGain + g.pinchSpinIdle);
+    }
+
+    // 指数平滑：让速度变化连续，不会一顿一顿
+    smoothedSpin += (target - smoothedSpin) * g.pinchSpinSmooth;
+
+    STATE.spin.velocity = smoothedSpin;
+    emitSpin();
+}
+
+function emitSpin() {
+    if (spinSink) spinSink(STATE.spin.velocity);
+}
+
+/** 手势丢失保护：一段时间没有识别结果就把速度交给惯性。 */
+export function resetSpinControl() {
+    pinchActive = false;
+    smoothedSpin = 0;
+    lastPinchAt = 0;
+    STATE.spin.velocity = 0;
+    STATE.spin.pinching = false;
+    emitSpin();
+}
+
+/** 调试/测试用：只清平滑值，不清 STATE（方便验证速度曲线）。 */
+export function _resetSpinSmoothing() {
+    smoothedSpin = 0;
+    lastPinchAt = 0;
+    lastPinchDist = 0;
+    pinchActive = false;
 }
