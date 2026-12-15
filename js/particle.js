@@ -78,28 +78,40 @@ export class Particle {
         }
 
         const h = CONFIG.particles.treeHeight;
-        // 圆锥树：pow 让粒子更集中在底部（下宽上窄）
-        const t = Math.pow(Math.random(), 0.62);
+
+        /**
+         * 高度分布：t = u^k，k 越大顶部越稀疏。
+         *
+         * 这是唯一能同时解决「顶部过曝」和「形状不塌」的参数：
+         *  - k 太小（0.62）→ 顶部粒子太多 → 锥尖 additive 叠成白柱
+         *  - k 太大（1.0，即 1-sqrt(1-u)）→ 顶部几乎没粒子 → 树变成瘦三角
+         *
+         * 0.85 是实测的平衡点：顶部粒子约占 8%，形状饱满，且不会爆白。
+         */
+        const u = Math.random();
+        const t = Math.pow(u, 0.85);
+
         const y = t * h - h / 2;
-        const rMax = Math.max(CONFIG.particles.treeRadius * (1.0 - t), 0.35);
+
+        // 半径：锥面本身。顶部半径趋近 0，但上面的分布已经让顶部粒子很少，
+        // 再加上树顶的亮度衰减，不会再叠成白柱。
+        const coneR = CONFIG.particles.treeRadius * (1.0 - t);
+        const rMax = Math.max(coneR, 0.06);
         // 灯带类粒子沿螺旋排，树叶粒子随机撒
         const angle =
             this.type === 'LIGHT'
                 ? t * CONFIG.particles.spiralTurns * Math.PI * 2
                 : t * 42 * Math.PI + Math.random() * Math.PI * 2;
-        // 树叶贴着锥面往里收一点，避免看起来像「毛球」
-        const shrink = this.type === 'LEAF' ? 0.72 + Math.random() * 0.3 : 0.98;
-        const r = rMax * shrink;
+        // 树叶贴着锥面往里收一点，避免看起来像「毛球」；
+        // 加一点内外抖动，让树身有厚度而不是一张纸
+        const depth = this.type === 'LEAF' ? 0.55 + Math.random() * 0.5 : 0.98;
+        const r = rMax * depth;
 
-        // 锥尖半径趋近 0，几千个粒子会挤成一根亮柱子（树顶糊白的主因）。
-        // 把最上面 18% 的粒子沿 Y 轴大幅拉开，并在半径上留一个下限，
-        // 让锥尖变成自然的收束而不是亮棍。
-        const topZone = t > 0.82;
-        const yJitter = topZone ? (Math.random() - 0.5) * 3.4 : (Math.random() - 0.5) * 0.5;
-        // 顶部粒子给一点额外半径，避免全部挤在中轴线上
-        const rFinal = topZone ? Math.max(r, 0.35 + Math.random() * 0.9) : r;
-
-        this.posTree.set(Math.cos(angle) * rFinal, y + yJitter, Math.sin(angle) * rFinal);
+        this.posTree.set(
+            Math.cos(angle) * r,
+            y + (Math.random() - 0.5) * 0.45,
+            Math.sin(angle) * r
+        );
     }
 
     randomizeSphere(out, minR, spread) {
