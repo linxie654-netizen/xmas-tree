@@ -16,7 +16,7 @@
  * 所以 requestFullscreen() 成功后立刻同步一次 UI 状态，
  * 事件只作为「外部变化（用户按 ESC / F11）」的兜底。
  */
-import { onResize } from './scene.js';
+import { resizeRenderer } from './scene.js';
 
 let active = false;
 let cursorTimer = null;
@@ -85,15 +85,15 @@ function applyState(isFull) {
     }
 
     /**
-     * 全屏切换后窗口尺寸变了，必须重排相机与渲染器。
+     * 全屏切换后只需重排渲染尺寸，绝不动相机。
      *
-     * 关键：requestFullscreen 的尺寸变化在下一帧才生效，
-     * 所以要等两帧再调 onResize，否则拿到的还是旧尺寸，
-     * 结果就是「全屏后画面跟原来一样」（FOV 按旧宽高比算的）。
+     * 关键教训：之前调 onResize() 会连带重置 controls.target，
+     * 导致全屏后构图突变（树变小、螺旋挤到底部），看起来像「变淡」。
+     * 现在只调 resizeRenderer()，纯粹改画布尺寸。
      */
     const relayout = () => {
         try {
-            onResize();
+            resizeRenderer();
         } catch {
             /* scene 还没准备好时忽略 */
         }
