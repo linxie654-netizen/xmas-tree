@@ -107,14 +107,14 @@ export const CONFIG = {
     /**
      * 画质档位。
      *
-     * 所有粒子（树身/螺旋/装饰球/微尘/内部辉光）都由 GPU 着色器驱动，
-     * CPU 每帧只更新几个 uniform，所以粒子数可以开到几万。
-     * 真正的瓶颈是填充率，所以低端档主要降数量。
+     * 散开时要「铺满整个屏幕、颗粒感十足」，所以粒子数比之前更高。
+     * 所有粒子都在 GPU 着色器里算位置，CPU 每帧只写 uniform，
+     * 所以数量上去了也不会卡主线程。
      */
     quality: {
-        high:   { foliage: 42000, lights: 16000, ornaments: 420, glow: 900,  dust: 3000, stars: 4200, meteors: 10, pixelRatio: 2,   bloom: true },
-        medium: { foliage: 26000, lights: 10000, ornaments: 320, glow: 600,  dust: 1800, stars: 2800, meteors: 7,  pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 14000, lights: 6000,  ornaments: 240, glow: 400,  dust: 1000, stars: 1600, meteors: 5,  pixelRatio: 1,   bloom: false },
+        high:   { foliage: 56000, lights: 18000, ornaments: 520, glow: 1100, dust: 4200, stars: 4200, meteors: 10, pixelRatio: 2,   bloom: true },
+        medium: { foliage: 34000, lights: 11000, ornaments: 380, glow: 700,  dust: 2600, stars: 2800, meteors: 7,  pixelRatio: 1.5, bloom: true },
+        low:    { foliage: 18000, lights: 6500,  ornaments: 280, glow: 450,  dust: 1400, stars: 1600, meteors: 5,  pixelRatio: 1,   bloom: false },
     },
 
     particles: {
@@ -160,11 +160,14 @@ export const CONFIG = {
         bubble: {
             detailLimit: 40,
         },
-        /** 全屏播放 */
-        fullscreen: {
-            dwellMs: 5200,       // 每张停留
-            fadeMs: 900,         // 淡入淡出
-            kenBurns: 0.14,      // 电影级缓慢缩放幅度（1 → 1+0.14）
+        /**
+         * 捏合放大时的相框样式。
+         * 参考手机「新年快乐」照片边框：金色描边 + 节日纹样 + 角标。
+         * 用 Canvas 程序化绘制，不依赖任何图片文件。
+         */
+        frames: {
+            active: 'gold',      // 当前相框，见 FRAME_STYLES
+            padding: 0.13,       // 相框相对照片的留白比例
         },
     },
 
