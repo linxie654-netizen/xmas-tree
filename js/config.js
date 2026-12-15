@@ -111,9 +111,9 @@ export const CONFIG = {
      * 反而不如 7000 粒清晰。加色混合下「少而精」比「多而糊」好看。
      */
     quality: {
-        high:   { foliage: 52000, lights: 7000,  ornaments: 480, glow: 800, dust: 3600, stars: 5200, meteors: 26, pixelRatio: 2,   bloom: true },
-        medium: { foliage: 32000, lights: 4500,  ornaments: 360, glow: 560, dust: 2200, stars: 3400, meteors: 18, pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 18000, lights: 2800,  ornaments: 260, glow: 400, dust: 1200, stars: 2000, meteors: 12, pixelRatio: 1,   bloom: false },
+        high:   { foliage: 52000, lights: 11000, ornaments: 480, glow: 800, dust: 3600, stars: 5200, meteors: 26, pixelRatio: 2,   bloom: true },
+        medium: { foliage: 32000, lights: 7000,  ornaments: 360, glow: 560, dust: 2200, stars: 3400, meteors: 18, pixelRatio: 1.5, bloom: true },
+        low:    { foliage: 18000, lights: 4500,  ornaments: 260, glow: 400, dust: 1200, stars: 2000, meteors: 12, pixelRatio: 1,   bloom: false },
     },
 
     particles: {
@@ -121,7 +121,7 @@ export const CONFIG = {
         treeHeight: 24,
         treeRadius: 8,
         leafSize: 0.20,          // 着色器里再乘 620/dist，实际屏幕上是 1.6~4px
-        lightSize: 0.30,         // 螺旋灯带略粗，但别糊成棉花
+        lightSize: 0.42,         // 螺旋灯带要看得见金色光带
         spiralTurns: 11,         // 金色螺旋绕 11 圈，从树底到树顶
         spiralTopT: 0.90,        // 螺旋终点（占树高比例），留出树尖到星星的空隙
     },
