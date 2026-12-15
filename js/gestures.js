@@ -12,6 +12,7 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { CONFIG, STATE, setStateMode } from './config.js';
 import { setStatus, setDebug, setMode } from './ui.js';
+import { drawHands, initHandOverlay } from './hand-overlay.js';
 
 const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
 const MODEL_PATH = './vendor/mediapipe/hand_landmarker.task';
@@ -125,6 +126,9 @@ export async function startCamera() {
         lastVideoTime = -1;
         consecutiveErrors = 0;
         resetCandidate();
+
+        // 初始化手部骨架叠加层（画在预览窗上）
+        initHandOverlay();
 
         // 等视频真的能播放再开识别循环
         const onReady = () => {
@@ -460,7 +464,12 @@ function predictWebcam() {
     lastVideoTime = video.currentTime;
 
     try {
-        processGestures(handLandmarker.detectForVideo(video, now));
+        const result = handLandmarker.detectForVideo(video, now);
+
+        // 画手部骨架（在预览窗上叠加，方便看识别准不准）
+        drawHands(result.landmarks, result.handedness ? result.handedness.map((h) => h[0]?.categoryName) : null);
+
+        processGestures(result);
     } catch (err) {
         if (++consecutiveErrors === ERROR_LIMIT) {
             console.warn(`[tree] 手势识别连续 ${ERROR_LIMIT} 帧出错，已降级`, err);
