@@ -44,7 +44,7 @@ function createFoliage() {
     const geometry = new THREE.IcosahedronGeometry(CONFIG.particles.leafSize, 0);
     const material = new THREE.MeshBasicMaterial({
         transparent: true,
-        opacity: 0.42,          // 单个粒子只当一个暗淡的小亮点，密度本身负责亮度
+        opacity: 0.52,          // 单个粒子当一个亮点，密度本身负责亮度
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
@@ -57,6 +57,8 @@ function createFoliage() {
     const light = new THREE.Color(CONFIG.colors.leafLight);
     const confetti = CONFIG.colors.confetti.map((c) => new THREE.Color(c));
     const color = new THREE.Color();
+    // 树顶专用深绿：additive 叠加后正好呈中绿，不会爆白
+    const TOP_COLOR = new THREE.Color(0x063d13);
 
     for (let i = 0; i < count; i++) {
         const holder = new THREE.Object3D();
@@ -72,18 +74,27 @@ function createFoliage() {
         if (mix < 0.45) color.copy(dark).lerp(mid, mix / 0.45);
         else color.copy(mid).lerp(light, (mix - 0.45) / 0.55);
 
-        // 绿色要够亮才看得出"树"，additive 下 0.9~1.2 才接近视频的亮度
+        // 绿色要够亮才看得出"树"
         color.multiplyScalar(0.95 + Math.random() * 0.35);
 
-        // 顶部 12% 的粒子额外压暗：锥尖处单位体积粒子密度最高，
-        // 不压就会在树顶糊成一条白棍（additive 的必然结果）。
-        if (t > 0.88) color.multiplyScalar(0.32);
+        /**
+         * 树顶（t > 0.82）改用深绿色并压暗。
+         *
+         * additive 混合下，同一像素被十几个小粒子叠过就会逼近白色，
+         * 与粒子本身颜色无关 —— 锥尖半径小，这是必然结果。
+         * 所以顶部直接换成深绿 + 低亮度，叠起来正好是中绿。
+         */
+        if (t > 0.82) {
+            const k = (t - 0.82) / 0.18; // 0.82→0, 1.0→1
+            color.lerp(TOP_COLOR, Math.min(1, k * 1.35));
+            color.multiplyScalar(1 - k * 0.55);
+        }
 
-        // 约 18% 的颗粒改成彩色点缀（红/金/蓝/粉/白），别整棵树一个色
-        if (Math.random() < 0.18) {
+        // 约 16% 的颗粒改成彩色点缀（红/金/蓝/粉/白），别整棵树一个色
+        if (Math.random() < 0.16) {
             color.copy(confetti[(Math.random() * confetti.length) | 0]);
             color.multiplyScalar(0.55);
-            if (t > 0.88) color.multiplyScalar(0.4);
+            if (t > 0.82) color.multiplyScalar(0.5);
         }
 
         instanced.setColorAt(i, color);
@@ -113,11 +124,12 @@ function createLights() {
         const holder = new THREE.Object3D();
         holder.scale.setScalar(0.6 + Math.random() * 0.9);
         const p = new Particle(holder, 'LIGHT', false, { mesh: instanced, index: i });
-        // 灯带必须严格贴螺旋，覆盖掉 Particle 里随机的角度
+        // 灯带严格贴螺旋。只铺到树高 88% —— 再往上半径趋近 0，
+        // 几十个发光小球会挤成一根白色光柱（树顶过曝的主因之一）。
         const h = CONFIG.particles.treeHeight;
-        const t = i / Math.max(1, count - 1);
+        const t = (i / Math.max(1, count - 1)) * 0.88;
         const y = t * h - h / 2;
-        const rMax = Math.max(CONFIG.particles.treeRadius * (1.0 - t), 0.35);
+        const rMax = Math.max(CONFIG.particles.treeRadius * (1.0 - t), 0.15);
         const angle = t * CONFIG.particles.spiralTurns * Math.PI * 2;
         const r = rMax * 1.02; // 稍微贴在树叶外侧
         p.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
@@ -215,7 +227,7 @@ function createStar() {
         opacity: 0.42,          // 压低：0.85 会把树顶糊成一团白
     });
     starGlow = new THREE.Sprite(glowMat);
-    starGlow.scale.setScalar(6);
+    starGlow.scale.setScalar(4.2);
     starGlow.position.copy(star.position);
     mainGroup.add(starGlow);
 }
@@ -228,7 +240,7 @@ export function updateStar(dt = 0.016) {
     star.rotateZ(dt * 0.55);
     const pulse = 1 + 0.12 * Math.sin(clock.elapsedTime * 2.1);
     star.material.emissiveIntensity = 1.1 * pulse;
-    if (starGlow) starGlow.scale.setScalar(6 * (1 + 0.08 * Math.sin(clock.elapsedTime * 1.7)));
+    if (starGlow) starGlow.scale.setScalar(4.2 * (1 + 0.08 * Math.sin(clock.elapsedTime * 1.7)));
 }
 
 /* ---------------- 5. 礼物盒 + 地面光晕 ---------------- */
