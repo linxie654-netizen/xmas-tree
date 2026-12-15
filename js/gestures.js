@@ -438,6 +438,12 @@ export function bindSpinControl(fn) {
     spinSink = fn;
 }
 
+/** main.js 注入的照片捏合速度回调（FOCUS 状态下驱动照片放大/旋转） */
+let photoPinchSink = null;
+export function bindPhotoPinch(fn) {
+    photoPinchSink = fn;
+}
+
 let lastPinchDist = 0;
 let lastPinchAt = 0;
 let smoothedSpin = 0;
@@ -503,6 +509,14 @@ function updatePinchSpin(hand) {
 
     STATE.spin.velocity = smoothedSpin;
     emitSpin();
+
+    /**
+     * 照片捏合：FOCUS 状态下，把「变化率」也传给照片系统。
+     * 照片用它决定放大倍率、旋转速度、颜色变化速度 —— 捏得越快越夸张。
+     */
+    if (photoPinchSink && STATE.mode === 'FOCUS') {
+        photoPinchSink(rate);
+    }
 }
 
 function emitSpin() {
