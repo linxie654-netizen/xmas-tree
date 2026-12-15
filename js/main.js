@@ -1,34 +1,42 @@
 /**
  * 入口：搭场景 → 起渲染循环 → 等用户点「开始」再开音乐和摄像头。
  *
- * 渲染管线（每帧）：
- *  1. 更新形态目标值（morph）并平滑逼近
- *  2. 更新旋转（手势捏合速度驱动 + 惯性衰减）
- *  3. 只往 shader 里写几个 uniform —— 粒子位置/闪烁全在 GPU 算
- *  4. 星空/流星（CPU 侧只有少量流星状态）
- *  5. 渲染 + 后期
+ * 渲染管线（每帧，全部在一个 rAF 里）：
+ *  1. 形态值 morph 平滑逼近目标（TREE=0 / SCATTER=0.55 / BURST=1）
+ *  2. 旋转：捏合速度驱动 + 惯性衰减 + 手位置微调
+ *  3. 粒子：只写几个 uniform，位置/闪烁/形态全在 GPU 算
+ *  4. 星空/流星：散开模式下数量、频率、亮度提升
+ *  5. 星星：始终置顶可见，散开时移到视觉中心偏上
+ *  6. 渲染 + 后期
  */
 import { CONFIG, STATE, applyQuality } from './config.js';
 import { initScene, composer, controls, mainGroup, clock, renderer } from './scene.js';
-import { createTree, updateTree, updateStar, applyTheme } from './tree.js';
+import {
+    createTree, updateStar, updateGifts, updateGroundGlow,
+    setStarBoost, updateStarPixelRatio, applyTheme,
+} from './tree.js';
 import { initSky, updateSky } from './sky.js';
 import { updateParticleUniforms, MORPH_TARGET } from './particles-gpu.js';
 import { initPhotos, loadInitialPhotos, updatePhotoBubbles, sortedPhotoParticles } from './photos.js';
-import { initGestures, bindSpinControl } from './gestures.js';
+import { initGestures, bindSpinControl, bindPhotoPinch } from './gestures.js';
 import { initUI, hideLoader, setStatus, onStartClick, bindFullscreenLauncher } from './ui.js';
 import { initDemo, isDemoMode, updateDemo } from './demo.js';
 import { initPerf, tickPerf } from './perf.js';
 import { initFullscreenPlayer, startFullscreen } from './fullscreen.js';
+import { initTitle } from './title.js';
 
-let morph = 0;            // 当前形态值（0=树 1=满天）
-let spinVelocity = 0;     // 捏合驱动的额外角速度
-let rotateAccum = 0;      // 累计自转角
+/* ---- 渲染循环状态（模块级，避免每帧分配） ---- */
+let morph = 0;              // 当前形态值 0=树 1=满天
+let spinVelocity = 0;       // 捏合驱动的角速度
+let rotateAccum = 0;        // 累计自转角
+let starBoostPhase = 0;     // 螺旋到达顶部的相位
 
 function boot() {
     const tier = applyQuality();
     console.info(
-        `[tree] 画质档位：${tier}（星尘 ${CONFIG.particles.foliage} / 螺旋 ${CONFIG.particles.lights} / ` +
-        `微尘 ${CONFIG.particles.dust} / 星空 ${CONFIG.particles.stars} / 流星 ${CONFIG.particles.meteors}）`
+        `[tree] 画质 ${tier}：星尘 ${CONFIG.particles.foliage} / 螺旋 ${CONFIG.particles.lights} / ` +
+        `装饰球 ${CONFIG.particles.ornaments} / 辉光 ${CONFIG.particles.glow} / 微尘 ${CONFIG.particles.dust} / ` +
+        `星空 ${CONFIG.particles.stars} / 流星 ${CONFIG.particles.meteors}`
     );
 
     initDemo(pickRandomPhoto);
@@ -38,15 +46,21 @@ function boot() {
     initSky(mainGroup.parent || mainGroup);   // 星空挂在 scene 上，不随树转
     initPhotos();
     initFullscreenPlayer();
+    initTitle();
     initUI();
     initPerf();
 
-    // 手势捏合速度 → 旋转（由 gestures.js 每帧写入 STATE.spin.velocity）
+    // 捏合速度 → 旋转
     bindSpinControl((velocity) => {
         spinVelocity = velocity;
     });
 
-    // 全屏相册入口（按钮和 F 键都走这里）
+    // 捏合速度 → 照片放大/旋转（照片交互）
+    bindPhotoPinch((speed) => {
+        applyPhotoPinch(speed);
+    });
+
+    // 全屏相册入口
     bindFullscreenLauncher(playFullscreenPhotos);
 
     animate();
@@ -70,11 +84,8 @@ function pickRandomPhoto() {
 
 /** 全屏播放当前所有照片。 */
 export function playFullscreenPhotos(startIndex = 0) {
-    // photos.js 的 sortedPhotoParticles() 返回 { group, name, url, ... }
     const bubbles = sortedPhotoParticles();
-    const items = bubbles
-        .filter((b) => b.url)
-        .map((b) => ({ url: b.url, name: b.name || '' }));
+    const items = bubbles.filter((b) => b.url).map((b) => ({ url: b.url, name: b.name || '' }));
 
     if (!items.length) {
         setStatus(bubbles.length ? '照片还没加载完，稍等一秒再试' : '还没有照片 · 先点「照片」上传');
@@ -87,38 +98,64 @@ export function playFullscreenPhotos(startIndex = 0) {
     return true;
 }
 
-let lastTime = 0;
+/** 照片捏合速度 → 传给 photos.js */
+function applyPhotoPinch(speed) {
+    if (STATE.mode !== 'FOCUS') return;
+    const target = STATE.focusTarget;
+    if (!target || !target.userData) return;
+    // photos.js 会在 updatePhotoBubbles 里读取这个值
+    target.userData.pinchSpeed = speed;
+}
+
+/* ============================================================
+ * 主循环
+ * ============================================================ */
 
 function animate() {
     requestAnimationFrame(animate);
 
     const dt = Math.min(clock.getDelta(), 0.1);
     const time = clock.elapsedTime;
-    lastTime = time;
+    const pr = renderer.getPixelRatio();
 
     updateDemo(dt, pickRandomPhoto);
 
-    // ---------- 形态平滑逼近 ----------
-    const target = MORPH_TARGET[STATE.mode] ?? 0;
-    const k = 1 - Math.exp(-4.2 * dt);   // 帧率无关
-    morph += (target - morph) * k;
+    // ---------- 形态平滑逼近（帧率无关） ----------
+    const targetMorph = MORPH_TARGET[STATE.mode] ?? 0;
+    morph += (targetMorph - morph) * (1 - Math.exp(-3.4 * dt));
 
-    // ---------- 旋转：自动 + 捏合驱动 + 惯性 ----------
+    // ---------- 旋转 ----------
     updateRotation(dt);
 
-    // ---------- 只更新 uniform ----------
+    /**
+     * ---------- 螺旋与星星的联动 ----------
+     *
+     * 金色螺旋绕 11 圈，每转完一圈就是一次「经过树顶」的脉冲。
+     * 用 sin 提取周期，让星星在这个瞬间增强发光 —— 这样螺旋和星星
+     * 产生连续的视觉联系，而不是两个孤立的东西。
+     */
+    const spiralPhase = (rotateAccum * CONFIG.particles.spiralTurns) / (Math.PI * 2);
+    const pulse = Math.max(0, Math.sin(spiralPhase * Math.PI * 2));
+    starBoostPhase = Math.pow(pulse, 6);
+    setStarBoost(starBoostPhase * (1 - morph * 0.7));
+
+    // ---------- 粒子：只更新 uniform ----------
     mainGroup.updateMatrixWorld(true);
     updateParticleUniforms({
         time,
         morph,
         rotate: rotateAccum,
-        pixelRatio: renderer.getPixelRatio(),
+        pixelRatio: pr,
+        starBoost: starBoostPhase,
     });
 
+    // ---------- 其它系统 ----------
     updatePhotoBubbles(dt, STATE.mode);
-    updateTree(dt);
-    updateStar(dt);
-    updateSky(time, dt, renderer.getPixelRatio());
+    updateStar(dt, morph);
+    updateStarPixelRatio(pr);
+    updateGifts(morph);
+    updateGroundGlow(morph);
+    updateSky(time, dt, pr, morph);
 
     controls.update();
     composer.render();
@@ -128,17 +165,17 @@ function animate() {
 
 /**
  * 旋转逻辑：
- *  - 捏合速度（spinVelocity）直接叠加到角速度上
- *  - 松手后按指数衰减（惯性）
- *  - 没有手时保持一个很慢的自动自转，画面不死
+ *  - 捏合速度直接叠加到角速度
+ *  - 松手后指数衰减（惯性）
+ *  - 无手时慢速自动旋转，画面不死
  */
 function updateRotation(dt) {
-    const baseSpin = STATE.mode === 'TREE' ? 0.22 : 0.1;
+    const baseSpin = STATE.mode === 'TREE' ? 0.22 : 0.12;
 
     // 惯性衰减
     spinVelocity *= Math.exp(-CONFIG.gestures.pinchInertia * dt);
 
-    // 有手时按手的横向位置微调朝向（保留原来的手感）
+    // 手的横向位置微调朝向（保留原有手感）
     if (STATE.hand.detected && STATE.mode !== 'FOCUS') {
         const targetY = STATE.hand.x * Math.PI * 0.5;
         STATE.rotation.y += (targetY - STATE.rotation.y) * 2.4 * dt;
@@ -146,7 +183,6 @@ function updateRotation(dt) {
         STATE.rotation.y += (0 - STATE.rotation.y) * 0.8 * dt;
     }
 
-    // 累计自转 = 基础 + 捏合驱动
     const autoSpin = STATE.userControllingCamera ? 0 : baseSpin;
     rotateAccum += (autoSpin + spinVelocity) * dt;
 
