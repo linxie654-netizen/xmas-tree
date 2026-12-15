@@ -75,16 +75,21 @@ export async function loadInitialPhotos() {
 
     if (local.length) {
         await Promise.all(local.map((name) => loadPhoto(`./images/${name}`, name)));
-    } else {
+    } else if (CONFIG.preload.fallbackImages.length) {
         await Promise.all(
             CONFIG.preload.fallbackImages.map((url) => loadPhoto(url, url.split('/').pop() || ''))
         );
     }
 
+    /**
+     * 一张照片都没有：用程序化占位图撑住树上的气泡。
+     * 注意 url 传空字符串 —— 这样全屏播放会跳过它们，
+     * 不会出现「播别人的照片」或「播占位图」的尴尬。
+     */
     if (photoCount() === 0) {
-        console.info('[tree] 没有加载到照片，已用程序化占位图兜底');
+        console.info('[tree] 还没有照片 · 树上显示占位气泡，点「照片」上传你自己的');
         for (let i = 0; i < CONFIG.photos.placeholderCount; i++) {
-            addPhotoToScene(createPlaceholderTexture(i), `placeholder-${i}`, '');
+            addPhotoToScene(createPlaceholderTexture(i), '', '');
         }
     }
 }
