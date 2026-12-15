@@ -23,9 +23,9 @@ const DOWNLOAD_TIMEOUT = 150000;
 const MODEL_CACHE_NAME = 'xmas-hand-model-v1';
 
 const MODE_LABEL = {
-    TREE: '握拳 · 聚成树',
-    SCATTER: '张开 · 星云',
-    BURST: '双手张开 · 满天',
+    TREE: '握拳 · 聚成圣诞树',
+    SCATTER: '张手 · 铺满星尘',
+    BURST: '张手 · 铺满星尘',
     FOCUS: '捏合 · 看照片',
 };
 
@@ -386,19 +386,26 @@ function resetCandidate() {
 
 /**
  * 决定目标形态。
- * 优先级：FOCUS（捏）> BURST（双手张）> TREE（握拳）> SCATTER（单手张）
- * 「捏」优先是为了不和「张手炸开」打架；照片放大状态下握拳则退回树。
+ *
+ * 按你的要求合并了「散开」和「满天」：
+ *   握拳 → TREE（聚成圣诞树）
+ *   张手 → SCATTER（整个屏幕铺满星尘，单手双手都一样）
+ *   捏合 → FOCUS（放大看照片，优先级最高）
+ *
+ * 优先级：FOCUS > TREE（握拳）> SCATTER（张手）
+ * 握拳优先于张手，因为握拳是「收回」动作，要能压过张开。
  */
 function decideMode(hands) {
     const pinching = hands.some((h) => h.gesture === 'FOCUS');
     if (pinching) return 'FOCUS';
 
     const openHands = hands.filter((h) => h.gesture === 'SCATTER').length;
-    if (openHands >= 2) return 'BURST';
-
     const fists = hands.filter((h) => h.gesture === 'TREE').length;
+
+    // 握拳：任何一只手握拳且没有手张开 → 聚成树
     if (fists >= 1 && openHands === 0) return 'TREE';
 
+    // 张手：一只手或两只手都张开 → 铺满（不再区分 SCATTER / BURST）
     if (openHands >= 1) return 'SCATTER';
 
     // 没有明确手势：保持现状
