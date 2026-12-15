@@ -67,48 +67,71 @@
     <div id="ui-layer">
         <h1 class="page-title">Merry Christmas</h1>
 
-        <div class="controls-wrapper">
-            <div class="btn-group">
-                <label class="upload-btn folder-only">
-                    选文件夹
-                    <input type="file" id="folder-input" webkitdirectory directory multiple>
-                </label>
-                <label class="upload-btn">
-                    选照片
-                    <input type="file" id="file-input" multiple accept="image/*">
-                </label>
+        <!-- 面板开关：常驻右上角，按 U 或点它切换整个控制面板 -->
+        <button id="panel-toggle" class="panel-toggle" type="button" title="隐藏/显示控制面板（U）" aria-label="切换控制面板">
+            <span class="panel-toggle-icon">▾</span>
+        </button>
+
+        <div class="controls-wrapper" id="controls-panel">
+            <!-- 第一组：照片 -->
+            <div class="panel-section">
+                <span class="panel-label">照片</span>
+                <div class="btn-group">
+                    <label class="upload-btn folder-only" title="选择整个文件夹">
+                        <span class="btn-icon">📁</span><span class="btn-text">文件夹</span>
+                        <input type="file" id="folder-input" webkitdirectory directory multiple>
+                    </label>
+                    <label class="upload-btn" title="选择多张照片">
+                        <span class="btn-icon">🖼</span><span class="btn-text">照片</span>
+                        <input type="file" id="file-input" multiple accept="image/*">
+                    </label>
+                </div>
             </div>
 
-            <div class="btn-group">
-                <button class="upload-btn" id="music-btn" type="button">♪ 音乐关</button>
-                <button class="upload-btn" id="music-next" type="button">下一首</button>
-                <span class="music-meta">
+            <!-- 第二组：音乐 -->
+            <div class="panel-section">
+                <span class="panel-label">音乐</span>
+                <div class="btn-group">
+                    <button class="upload-btn" id="music-btn" type="button" title="音乐开关（M）">
+                        <span class="btn-icon">♪</span><span class="btn-text">音乐</span>
+                    </button>
+                    <button class="upload-btn icon-only" id="music-next" type="button" title="下一首（N）">⏭</button>
+                </div>
+                <div class="volume-row">
+                    <span class="vol-icon">🔈</span>
                     <input id="music-vol" class="music-vol" type="range" min="0" max="1" step="0.05" aria-label="音量">
                     <em id="music-name"></em>
-                </span>
+                </div>
             </div>
 
-            <div class="btn-group">
-                <button class="upload-btn" id="auto-btn" type="button">自动播放</button>
-                <button class="upload-btn" id="order-btn" type="button">顺序播放</button>
+            <!-- 第三组：播放 -->
+            <div class="panel-section">
+                <span class="panel-label">自动播放</span>
+                <div class="btn-group">
+                    <button class="upload-btn" id="auto-btn" type="button" title="自动循环看照片（A）">▶ 播放</button>
+                    <button class="upload-btn" id="order-btn" type="button" title="顺序 / 随机">顺序</button>
+                </div>
             </div>
 
-            <div class="btn-group">
-                <button class="upload-btn" id="save-btn" type="button">保存图片</button>
-                <button class="upload-btn" id="help-btn" type="button">玩法</button>
+            <!-- 第四组：形态（触摸设备） -->
+            <div class="panel-section touch-only">
+                <span class="panel-label">形态</span>
+                <div class="btn-group">
+                    <button class="upload-btn" id="mode-tree" type="button">聚树</button>
+                    <button class="upload-btn" id="mode-scatter" type="button">散开</button>
+                    <button class="upload-btn" id="mode-burst" type="button">满天</button>
+                    <button class="upload-btn" id="mode-focus" type="button">看照片</button>
+                </div>
             </div>
 
-            <!-- 触摸设备专用 -->
-            <div class="btn-group touch-only">
-                <button class="upload-btn" id="mode-tree" type="button">聚成树</button>
-                <button class="upload-btn" id="mode-scatter" type="button">散开</button>
-                <button class="upload-btn" id="mode-burst" type="button">满天</button>
-                <button class="upload-btn" id="mode-focus" type="button">看照片</button>
+            <!-- 第五组：其它 -->
+            <div class="btn-group compact">
+                <button class="upload-btn icon-only" id="save-btn" type="button" title="保存图片">💾</button>
+                <button class="upload-btn icon-only" id="help-btn" type="button" title="玩法说明">?</button>
             </div>
 
             <p class="hint-text desktop-only">
-                拖拽旋转 · 滚轮缩放 · H 隐藏界面<br>
-                T 聚树 · S 散开 · B 满天 · A 自动播放 · M 音乐 · N 下一首
+                <kbd>U</kbd> 收起面板 · <kbd>H</kbd> 全隐藏 · <kbd>T</kbd>/<kbd>S</kbd>/<kbd>B</kbd> 形态 · <kbd>A</kbd> 播放 · <kbd>M</kbd> 音乐
             </p>
             <p class="hint-text touch-only">单指拖拽旋转 · 双指缩放</p>
         </div>
