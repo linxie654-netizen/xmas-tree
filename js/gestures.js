@@ -43,8 +43,26 @@ let candidateFrames = 0;
 /* 识别限频 */
 let lastDetectAt = 0;
 
+/* ---------------- 摄像头开关状态 ---------------- */
+/** MediaStream 必须存到模块级，否则无法 stop()，摄像头红点会一直亮 */
+let mediaStream = null;
+/** 识别循环的 rAF id，用于停止循环 */
+let rafId = null;
+/** 摄像头是否处于开启状态 */
+let cameraOn = false;
+/** 状态变化回调（UI 用来更新按钮） */
+let cameraChangeCb = null;
+
+export function onCameraChange(fn) {
+    cameraChangeCb = fn;
+}
+
+export function isCameraOn() {
+    return cameraOn;
+}
+
 export function isGestureReady() {
-    return Boolean(handLandmarker) && Boolean(video && video.videoWidth);
+    return Boolean(handLandmarker) && Boolean(video && video.videoWidth) && cameraOn;
 }
 
 /** @returns {Promise<boolean>} 手势是否成功启用 */
@@ -65,25 +83,140 @@ export async function initGestures() {
         return false;
     }
 
+    return startCamera();
+}
+
+/**
+ * 打开摄像头并开始识别。
+ * 模型已经加载过时，可以直接调用它来「重新打开」摄像头。
+ * @returns {Promise<boolean>}
+ */
+export async function startCamera() {
+    if (cameraOn) return true;
+
     if (!navigator.mediaDevices?.getUserMedia) {
         disableWebcamUI('手势需 https 或 localhost · 触摸照样能玩');
         return false;
     }
 
+    if (!handLandmarker) {
+        setStatus('手势模型还没加载好 · 稍等再试');
+        return false;
+    }
+
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        // 存到模块级，stop() 才拿得到
+        mediaStream = await navigator.mediaDevices.getUserMedia({
             video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
             audio: false,
         });
-        video.srcObject = stream;
-        video.addEventListener('loadeddata', predictWebcam, { once: true });
-        setStatus('摄像头已开启，伸手试试');
+
+        if (!video) video = document.getElementById('webcam');
+        video.srcObject = mediaStream;
+
+        // 显示预览窗
+        const wrapper = document.getElementById('webcam-wrapper');
+        if (wrapper) {
+            wrapper.classList.remove('disabled');
+            wrapper.style.opacity = '';
+        }
+
+        cameraOn = true;
+        lastVideoTime = -1;
+        consecutiveErrors = 0;
+        resetCandidate();
+
+        // 等视频真的能播放再开识别循环
+        const onReady = () => {
+            if (cameraOn) predictWebcam();
+        };
+        if (video.readyState >= 2) {
+            video.play().catch(() => {});
+            onReady();
+        } else {
+            video.addEventListener('loadeddata', onReady, { once: true });
+            video.play().catch(() => {});
+        }
+
+        setStatus('摄像头已开启 · 伸手试试');
+        if (cameraChangeCb) cameraChangeCb(true);
         return true;
     } catch (err) {
         console.warn('[tree] 摄像头不可用', err);
         disableWebcamUI('摄像头不可用 · 触摸照样能玩');
+        cameraOn = false;
+        if (cameraChangeCb) cameraChangeCb(false);
         return false;
     }
+}
+
+/**
+ * 关闭摄像头：停止视频流（红点灭）、停止识别循环、隐藏预览窗。
+ *
+ * 这是「关掉摄像头画面也关掉」的关键：
+ *  - stream.getTracks().forEach(t => t.stop()) 才是真正释放硬件
+ *  - cancelAnimationFrame 停掉识别循环，避免空转烧 CPU
+ *  - video.srcObject = null 清掉引用
+ */
+export function stopCamera() {
+    if (!cameraOn && !mediaStream) return;
+
+    cameraOn = false;
+
+    // 1. 停识别循环
+    if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+    }
+
+    // 2. 停视频流（这一步才会让摄像头红灯灭掉）
+    if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => {
+            try {
+                track.stop();
+            } catch {
+                /* 忽略 */
+            }
+        });
+        mediaStream = null;
+    }
+
+    // 3. 清视频元素
+    if (video) {
+        try {
+            video.pause();
+        } catch {
+            /* 忽略 */
+        }
+        video.srcObject = null;
+    }
+
+    // 4. 隐藏预览窗
+    const wrapper = document.getElementById('webcam-wrapper');
+    if (wrapper) {
+        wrapper.classList.add('disabled');
+    }
+
+    // 5. 清手势状态，避免残留「上一帧的手」
+    STATE.hand.detected = false;
+    STATE.hand.hands = 0;
+    STATE.spin.pinching = false;
+    STATE.spin.velocity = 0;
+    lastVideoTime = -1;
+    resetCandidate();
+    resetSpinControl();
+
+    setStatus('摄像头已关闭 · 触摸/按钮照样能玩');
+    if (cameraChangeCb) cameraChangeCb(false);
+}
+
+/** 切换摄像头（面板按钮和快捷键都走这里） */
+export async function toggleCamera() {
+    if (cameraOn) {
+        stopCamera();
+        return false;
+    }
+    return startCamera();
 }
 
 /* ---------------- 模型加载（带进度 / 缓存 / 降级） ---------------- */
@@ -249,12 +382,75 @@ function disableWebcamUI(message) {
     setStatus(message);
 }
 
+/* ============================================================
+ * 预览窗显示 / 隐藏（不影响摄像头与手势识别）
+ * ============================================================ */
+
+const PREVIEW_KEY = 'grand-luxury-tree:preview-hidden';
+/** 预览窗是否被隐藏（默认隐藏 —— 大多数人不想看到自己） */
+let previewHidden = true;
+
+/** 读本地设置 */
+try {
+    const saved = localStorage.getItem(PREVIEW_KEY);
+    // 没有记录时默认隐藏
+    previewHidden = saved === null ? true : saved === '1';
+} catch {
+    previewHidden = true;
+}
+
+export function isPreviewHidden() {
+    return previewHidden;
+}
+
+/**
+ * 设置预览窗可见性。
+ * @param {boolean} hidden true = 隐藏画面
+ */
+export function setPreviewHidden(hidden) {
+    previewHidden = Boolean(hidden);
+
+    const wrapper = document.getElementById('webcam-wrapper');
+    if (wrapper) {
+        /**
+         * 注意：只改可见性，不停止视频流。
+         * 视频元素必须保持「在播放」，MediaPipe 才能继续读到帧。
+         * 用 visibility + opacity 隐藏，而不是 display:none ——
+         * display:none 在某些浏览器里会让 video 暂停解码。
+         */
+        if (previewHidden) {
+            wrapper.classList.add('preview-hidden');
+        } else {
+            wrapper.classList.remove('preview-hidden');
+        }
+    }
+
+    try {
+        localStorage.setItem(PREVIEW_KEY, previewHidden ? '1' : '0');
+    } catch {
+        /* 忽略 */
+    }
+}
+
+/** 切换预览窗（面板按钮 / 快捷键都走这里） */
+export function togglePreview() {
+    setPreviewHidden(!previewHidden);
+    setStatus(previewHidden ? '已隐藏摄像头画面 · 手势照常' : '已显示摄像头画面');
+    return previewHidden;
+}
+
+/** 初始化时应用一次 */
+export function initPreviewVisibility() {
+    setPreviewHidden(previewHidden);
+}
+
 /* ---------------- 识别循环（限频） ---------------- */
 
 function predictWebcam() {
-    requestAnimationFrame(predictWebcam);
+    // 用模块级 rafId，stopCamera() 才能取消
+    rafId = requestAnimationFrame(predictWebcam);
 
-    if (!handLandmarker || !video || video.currentTime === lastVideoTime) return;
+    if (!cameraOn || !handLandmarker || !video || video.currentTime === lastVideoTime) return;
 
     // 限频：每帧都跑推理会拖慢渲染，18fps 足够跟手
     const minInterval = 1000 / CONFIG.gestures.detectFps;
