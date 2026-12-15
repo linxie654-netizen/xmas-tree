@@ -7,6 +7,7 @@ import { saveImage } from './capture.js';
 import { isDemoMode } from './demo.js';
 import { getMusicState, toggleMusic, nextTrack, setVolume, startMusic } from './music.js';
 import { bindAutoplayStop } from './gestures.js';
+import { togglePreview, isPreviewHidden, initPreviewVisibility } from './gestures.js';
 import { applyTheme, cycleTheme } from './tree.js';
 import { initTitle, setTitle, resetTitle, getTitleConfig } from './title.js';
 import { toggleSceneFullscreen, onSceneFullscreenChange } from './scene-fullscreen.js';
@@ -47,6 +48,9 @@ export function initUI() {
 
     // 场景全屏（圣诞树占满屏幕，照片功能不受影响）
     initSceneFullscreenUI();
+
+    // 摄像头画面显示/隐藏
+    initCameraPreviewUI();
 
     // 相框选择器
     buildFrameRow();
@@ -122,6 +126,36 @@ function hideStartScreen() {
 }
 
 /* ---------------- 摄像头预览显隐（保留原功能） ---------------- */
+
+/* ---------------- 摄像头画面显示/隐藏 ---------------- */
+
+let camPreviewBtn = null;
+
+function initCameraPreviewUI() {
+    camPreviewBtn = document.getElementById('cam-preview-btn');
+    if (!camPreviewBtn) return;
+
+    // 应用上次的设置（默认隐藏）
+    initPreviewVisibility();
+    updateCamPreviewBtn();
+
+    camPreviewBtn.addEventListener('click', () => {
+        togglePreview();
+        updateCamPreviewBtn();
+    });
+}
+
+function updateCamPreviewBtn() {
+    if (!camPreviewBtn) return;
+    const hidden = isPreviewHidden();
+    const textEl = camPreviewBtn.querySelector('.btn-text');
+    const iconEl = camPreviewBtn.querySelector('.btn-icon');
+
+    // 隐藏中 → 按钮提示「显示画面」；显示中 → 提示「隐藏画面」
+    if (textEl) textEl.textContent = hidden ? '显示画面' : '隐藏画面';
+    if (iconEl) iconEl.textContent = hidden ? '👁' : '🚫';
+    camPreviewBtn.classList.toggle('active', !hidden);
+}
 
 /* ---------------- 相框选择 ---------------- */
 
@@ -498,6 +532,11 @@ function onKeyDown(e) {
         case 'p':
             // 标题编辑
             toggleTitleEditor();
+            break;
+        case 'v':
+            // 显示/隐藏摄像头画面
+            togglePreview();
+            updateCamPreviewBtn();
             break;
         case 'h':
             document.body.classList.toggle('ui-hidden-all');
