@@ -171,7 +171,17 @@ function animate() {
  *  - 无手时慢速自动旋转，画面不死
  */
 function updateRotation(dt) {
-    const baseSpin = STATE.mode === 'TREE' ? 0.22 : 0.14;
+    /**
+     * 基础自转 = 0（不自动播放）。
+     *
+     * 之前 TREE 状态有 0.22 rad/s 的常驻自转，
+     * 用户会看到「画面自己在转」，像是自动播放。
+     * 现在默认完全静止，只有这些情况才动：
+     *  - 手摆动 → 跟着摆
+     *  - 捏合 → 按捏合速度转（有惯性）
+     *  - 鼠标拖拽 → OrbitControls
+     */
+    const baseSpin = 0;
 
     // 惯性衰减
     spinVelocity *= Math.exp(-CONFIG.gestures.pinchInertia * dt);
@@ -182,9 +192,6 @@ function updateRotation(dt) {
          *
          * STATE.hand.x 是手的横向位置（-1..1，已翻转成"手往右→画面往左"），
          * STATE.hand.y 是纵向位置（-1..1）。
-         *
-         * 用较大的跟随系数（2.6 / 1.8），让手一动画面立刻跟，
-         * 而不是慢半拍。
          */
         const targetY = STATE.hand.x * Math.PI * 0.55;
         const targetX = STATE.hand.y * Math.PI * 0.18;
