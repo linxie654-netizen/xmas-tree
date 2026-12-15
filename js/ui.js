@@ -8,6 +8,7 @@ import { isDemoMode } from './demo.js';
 import { getMusicState, toggleMusic, nextTrack, setVolume, startMusic } from './music.js';
 import { bindAutoplayStop } from './gestures.js';
 import { togglePreview, isPreviewHidden, initPreviewVisibility } from './gestures.js';
+import { toggleHandOverlay, isHandOverlayVisible } from './hand-overlay.js';
 import { applyTheme, cycleTheme } from './tree.js';
 import { initTitle, setTitle, resetTitle, getTitleConfig } from './title.js';
 import { toggleSceneFullscreen, onSceneFullscreenChange } from './scene-fullscreen.js';
@@ -143,6 +144,28 @@ function initCameraPreviewUI() {
         togglePreview();
         updateCamPreviewBtn();
     });
+
+    // 手部骨架开关
+    const overlayBtn = document.getElementById('hand-overlay-btn');
+    if (overlayBtn) {
+        updateOverlayBtn();
+        overlayBtn.addEventListener('click', () => {
+            toggleHandOverlay();
+            updateOverlayBtn();
+            setStatus(isHandOverlayVisible() ? '手部骨架已显示' : '手部骨架已隐藏');
+        });
+    }
+}
+
+function updateOverlayBtn() {
+    const btn = document.getElementById('hand-overlay-btn');
+    if (!btn) return;
+    const on = isHandOverlayVisible();
+    const textEl = btn.querySelector('.btn-text');
+    const iconEl = btn.querySelector('.btn-icon');
+    if (textEl) textEl.textContent = on ? '骨架开' : '骨架关';
+    if (iconEl) iconEl.textContent = on ? '🦴' : '🚫';
+    btn.classList.toggle('active', on);
 }
 
 function updateCamPreviewBtn() {
@@ -537,6 +560,12 @@ function onKeyDown(e) {
             // 显示/隐藏摄像头画面
             togglePreview();
             updateCamPreviewBtn();
+            break;
+        case 'b':
+            // 显示/隐藏手部骨架
+            toggleHandOverlay();
+            updateOverlayBtn();
+            setStatus(isHandOverlayVisible() ? '手部骨架已显示' : '手部骨架已隐藏');
             break;
         case 'h':
             document.body.classList.toggle('ui-hidden-all');
