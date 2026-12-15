@@ -2,7 +2,6 @@
  * 界面：开始页、加载遮罩、上传、自动播放、音乐控件、快捷键、状态条。
  */
 import { STATE, CONFIG, setStateMode } from './config.js';
-import { particleSystem } from './particle.js';
 import { handleImageUpload, sortedPhotoParticles } from './photos.js';
 import { saveImage } from './capture.js';
 import { isDemoMode } from './demo.js';
@@ -21,6 +20,12 @@ let startScreenEl = null;
 
 /* 自动播放状态 */
 const AUTO = { on: false, timer: null, order: 'seq', index: 0 };
+
+/** 由 main.js 注入：全屏播放启动器（避免 ui.js 反向依赖 main.js） */
+let fullscreenLauncher = null;
+export function bindFullscreenLauncher(fn) {
+    fullscreenLauncher = fn;
+}
 
 export function initUI() {
     statusEl = document.getElementById('status-info');
@@ -43,6 +48,14 @@ export function initUI() {
     // 自动循环看图
     document.getElementById('auto-btn').addEventListener('click', () => toggleAuto());
     document.getElementById('order-btn').addEventListener('click', toggleOrder);
+
+    // 全屏相册（必须在用户点击里触发，浏览器才允许进入全屏）
+    const fsBtn = document.getElementById('fs-btn');
+    if (fsBtn) {
+        fsBtn.addEventListener('click', () => {
+            if (fullscreenLauncher) fullscreenLauncher(0);
+        });
+    }
 
     // 树色主题
     buildThemeRow();
@@ -272,6 +285,10 @@ function onKeyDown(e) {
             // 循环切换树色
             nextTheme();
             break;
+        case 'f':
+            // 全屏相册
+            if (fullscreenLauncher) fullscreenLauncher(0);
+            break;
         case 'h':
             document.body.classList.toggle('ui-hidden-all');
             break;
@@ -325,7 +342,8 @@ export function setMode(mode) {
 
 function pickRandomPhoto() {
     const photos = sortedPhotoParticles();
-    return photos.length ? photos[Math.floor(Math.random() * photos.length)].mesh : null;
+    // photos.js 返回的是 { group, name, url, ... }，FOCUS 需要 group（Three 对象）
+    return photos.length ? photos[Math.floor(Math.random() * photos.length)].group : null;
 }
 
 /* ---------------- 自动播放 ---------------- */
