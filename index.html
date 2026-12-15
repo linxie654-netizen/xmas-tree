@@ -109,6 +109,16 @@
                 <div class="theme-row" id="theme-row"></div>
             </div>
 
+            <!-- 标题 -->
+            <div class="panel-section">
+                <span class="panel-label">标题</span>
+                <div class="btn-group">
+                    <button class="upload-btn" id="title-btn" type="button" title="编辑标题（P）">
+                        <span class="btn-icon">✎</span><span class="btn-text">改标题</span>
+                    </button>
+                </div>
+            </div>
+
             <!-- 全屏照片 -->
             <div class="panel-section">
                 <span class="panel-label">全屏相册</span>
@@ -172,9 +182,53 @@
         </div>
     </div>
 
+    <!-- 标题编辑弹窗 -->
+    <div id="title-editor" hidden>
+        <div class="title-card">
+            <h2>自定义标题</h2>
+
+            <label class="field">
+                <span>标题文字（支持中英文）</span>
+                <input id="title-text" type="text" maxlength="40" placeholder="Merry Christmas / 我的圣诞树" autocomplete="off">
+            </label>
+
+            <label class="field">
+                <span>字号 <em id="title-size-val">自动</em></span>
+                <input id="title-size" type="range" min="0" max="96" step="2" value="0">
+            </label>
+
+            <label class="field">
+                <span>字距 <em id="title-spacing-val">默认</em></span>
+                <input id="title-spacing" type="range" min="0" max="24" step="1" value="0">
+            </label>
+
+            <label class="field">
+                <span>颜色 <em id="title-color-val">金色渐变</em></span>
+                <div class="color-row">
+                    <input id="title-color" type="color" value="#eebb66">
+                    <button id="title-color-reset" class="mini-btn" type="button">用渐变</button>
+                </div>
+            </label>
+
+            <label class="field">
+                <span>上下位置 <em id="title-offset-val">0</em></span>
+                <input id="title-offset" type="range" min="-80" max="120" step="2" value="0">
+            </label>
+
+            <div class="title-preview">
+                <span class="preview-label">预览</span>
+                <div id="title-preview-text">Merry Christmas</div>
+            </div>
+
+            <div class="title-actions">
+                <button id="title-reset" class="upload-btn" type="button">恢复默认</button>
+                <button id="title-close" class="upload-btn onboarding-start" type="button">完成</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 玩法说明 -->
-    <div id="onboarding" hidden>
-        <div class="onboarding-card">
+    <div id="onboarding" hidden>        <div class="onboarding-card">
             <h2>用手势控制这棵树</h2>
             <ul class="gesture-list">
                 <li><span class="gesture-emoji">✊</span><strong>握拳</strong><span>粒子聚合成圣诞树</span></li>
