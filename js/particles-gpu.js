@@ -18,8 +18,16 @@
 import * as THREE from 'three';
 import { CONFIG, STATE, currentTheme } from './config.js';
 
-/** 形态目标值：TREE=0，SCATTER≈0.55，BURST=1 */
-export const MORPH_TARGET = { TREE: 0, SCATTER: 0.55, BURST: 1 };
+/**
+ * 形态目标值。
+ *
+ * 只有两个真实状态（按你的要求合并了「散开」和「满天」）：
+ *   TREE   = 0    握拳 → 聚成圣诞树
+ *   SCATTER= 1    张手 → 整个屏幕铺满彩色星尘（没有圆锥轮廓）
+ *
+ * BURST 保留为别名，指向同一个值，避免旧代码/按钮报错。
+ */
+export const MORPH_TARGET = { TREE: 0, SCATTER: 1, BURST: 1, FOCUS: 0 };
 
 /* ============================================================
  * 顶点着色器
@@ -27,45 +35,54 @@ export const MORPH_TARGET = { TREE: 0, SCATTER: 0.55, BURST: 1 };
 
 const vertexShader = /* glsl */ `
     attribute vec3 aTree;       // 聚成树时的位置
-    attribute vec3 aScatter;    // 散开时的位置（星云壳）
-    attribute vec3 aBurst;      // 满天时的位置（大球壳）
+    attribute vec3 aScatter;    // 散开时的位置（铺满整个空间）
+    attribute vec3 aBurst;      // 兼容旧数据（等同 aScatter）
     attribute vec3 aColor;      // 主色
-    attribute vec3 aColor2;     // 副色（随机渐变目标）
+    attribute vec3 aColor2;     // 副色
     attribute vec3 aParams;     // x=尺寸 y=闪烁频率 z=相位
     attribute float aKind;      // 0=星尘 1=灯带 2=装饰球 3=微尘 4=内部辉光
+    attribute vec3 aRainbow;    // 旋转变色用的三个色相偏移（每颗粒子随机）
 
     uniform float uTime;
-    uniform float uMorph;       // 0=树 1=满天
+    uniform float uMorph;       // 0=树 1=铺满
     uniform float uRotate;      // 整体自转角
     uniform float uSize;
     uniform float uPixelRatio;
     uniform vec3  uDrift;
-    uniform float uStarBoost;   // 螺旋到达顶部时的星星增强（0~1）
+    uniform float uStarBoost;
+    uniform float uColorCycle;  // 0..1 循环色相（旋转驱动）
 
     varying vec3  vColor;
     varying float vAlpha;
     varying float vKind;
     varying float vShine;
 
-    void main() {
-        // ---------- 位置：三段插值 ----------
-        vec3 pOut;
-        if (uMorph < 0.55) {
-            float k = smoothstep(0.0, 1.0, uMorph / 0.55);
-            pOut = mix(aTree, aScatter, k);
-        } else {
-            float k = smoothstep(0.0, 1.0, (uMorph - 0.55) / 0.45);
-            pOut = mix(aScatter, aBurst, k);
-        }
+    /** 色相旋转：绕 RGB 空间旋转，保留亮度 */
+    vec3 hueRotate(vec3 c, float angle) {
+        const vec3 k = vec3(0.57735); // 1/sqrt(3)
+        float cosA = cos(angle);
+        return c * cosA + cross(k, c) * sin(angle) + k * dot(k, c) * (1.0 - cosA);
+    }
 
-        // ---------- 散开时的涡旋：让星云看起来在转，而不是静止球壳 ----------
+    void main() {
+        // ---------- 位置：树 → 铺满 ----------
+        float k = smoothstep(0.0, 1.0, uMorph);
+        vec3 pOut = mix(aTree, aScatter, k);
+
+        /**
+         * 散开时的涡旋：不同高度的粒子转得快慢不同（差速旋转），
+         * 让整个画面像一团在缓慢旋转的星云，而不是静止的球壳。
+         */
         if (uMorph > 0.01) {
-            float swirl = uMorph * uTime * 0.12;
+            float swirl = uMorph * uTime * 0.18;
             float cs = cos(swirl);
             float ss = sin(swirl);
-            // 不同高度的粒子转得快慢不同（差速旋转 → 星云感）
-            float layer = 1.0 + pOut.y * 0.012;
+            float layer = 1.0 + pOut.y * 0.010;
             pOut.xz = mat2(cs, -ss, ss, cs) * pOut.xz * layer;
+
+            // 散开时向外扩张一点，把画面撑满（近处粒子更靠外）
+            float expand = 1.0 + uMorph * 0.28 * (0.6 + 0.4 * fract(aParams.z * 0.159));
+            pOut *= expand;
         }
 
         // ---------- 整体自转 ----------
@@ -75,8 +92,7 @@ const vertexShader = /* glsl */ `
 
         // ---------- 漂浮 / 呼吸 ----------
         float ph = aParams.z;
-        // 散开时漂浮幅度更大，像星尘在宇宙里游动
-        float driftScale = mix(1.0, 3.2, uMorph);
+        float driftScale = mix(1.0, 4.0, uMorph);
         pOut += vec3(
             sin(uTime * 0.7 + ph) * uDrift.x,
             sin(uTime * 0.9 + ph * 1.7) * uDrift.y,
@@ -88,44 +104,62 @@ const vertexShader = /* glsl */ `
 
         // ---------- 闪烁 ----------
         float twinkle = 0.62 + 0.38 * sin(uTime * aParams.y + ph);
-        // 少量粒子突然增强亮度（闪耀脉冲）
         float pulse = 0.0;
         if (aKind > 1.5 && aKind < 2.5) {
-            // 装饰球：缓慢呼吸 + 偶发闪光
             pulse = pow(max(0.0, sin(uTime * 1.1 + ph * 2.0)), 8.0) * 0.9;
         } else if (aKind < 0.5) {
-            // 星尘：偶发强闪
             pulse = pow(max(0.0, sin(uTime * 0.8 + ph * 3.0)), 14.0) * 1.4;
         }
 
         // ---------- 颜色 ----------
         float mixK = fract(ph * 0.159);
-        vColor = mix(aColor, aColor2, mixK) * (twinkle + pulse);
+        vec3 base = mix(aColor, aColor2, mixK) * (twinkle + pulse);
+
+        /**
+         * 旋转变色：旋转时整体色相缓慢循环。
+         *
+         * 参考视频里旋转时画面色调会明显地从红→紫→蓝→金循环。
+         * 每颗粒子有自己的相位偏移（aRainbow.x），所以不是一起变色，
+         * 而是像彩虹波浪扫过整个画面 —— 这一点比「整体同时变色」好看很多。
+         *
+         * 幅度 1.0 表示走完整圈色相，保证变化明显。
+         */
+        if (uMorph > 0.05) {
+            float wave = uColorCycle + aRainbow.x * 0.4;
+            base = hueRotate(base, wave * 6.2831);
+            // 变色时略微提亮，避免某些色相（蓝/紫）看起来变暗
+            base *= 1.0 + 0.18 * abs(sin(wave * 3.1416));
+        }
 
         // 灯带经过顶部时整体提亮（和星星呼应）
         if (aKind > 0.5 && aKind < 1.5) {
-            vColor *= 1.0 + uStarBoost * 0.5;
+            base *= 1.0 + uStarBoost * 0.5;
         }
 
+        vColor = base;
         vKind = aKind;
         vShine = pulse;
 
         // ---------- 尺寸 ----------
         float sizeMul = 1.0;
-        if (aKind > 1.5 && aKind < 2.5) sizeMul = 1.0;       // 装饰球
+        if (aKind > 1.5 && aKind < 2.5) sizeMul = 1.15;      // 装饰球
         else if (aKind > 0.5 && aKind < 1.5) sizeMul = 1.0;  // 灯带
         else if (aKind > 2.5 && aKind < 3.5) sizeMul = 0.7;  // 微尘
-        else if (aKind > 3.5) sizeMul = 1.6;                 // 内部辉光（大而柔）
+        else if (aKind > 3.5) sizeMul = 1.6;                 // 内部辉光
 
-        // 散开时放大，维持视觉密度
-        float size = aParams.x * uSize * uPixelRatio * sizeMul * mix(1.0, 1.6, uMorph);
+        /**
+         * 散开时放大粒子 —— 这是「颗粒感足」的关键。
+         * 之前只有 1.6 倍，画面看起来稀薄；视频里是密密麻麻的一片，
+         * 所以散开状态放大到 2.3 倍，并提高 clamp 上限。
+         */
+        float size = aParams.x * uSize * uPixelRatio * sizeMul * mix(1.0, 2.3, uMorph);
         gl_PointSize = size * (620.0 / max(1.0, -mv.z));
-        gl_PointSize = clamp(gl_PointSize, 1.2, 34.0);
+        gl_PointSize = clamp(gl_PointSize, 1.4, 42.0);
 
         // ---------- 透明度 ----------
-        // 散开时略降，避免叠加过曝；但保持在 0.8 以上，星空要够亮
-        float baseAlpha = mix(1.0, 0.82, uMorph) * (0.55 + 0.45 * twinkle);
-        if (aKind > 3.5) baseAlpha *= 0.35;   // 内部辉光要柔和
+        // 散开时不降低透明度（视频里是密集实心的一片，不能透）
+        float baseAlpha = mix(1.0, 0.95, uMorph) * (0.58 + 0.42 * twinkle);
+        if (aKind > 3.5) baseAlpha *= 0.35;
         vAlpha = baseAlpha;
     }
 `;
@@ -216,6 +250,7 @@ function createLayer({ count, kind, colorFn, treeFn }) {
     const aColor2 = new Float32Array(count * 3);
     const aParams = new Float32Array(count * 3);
     const aKind = new Float32Array(count);
+    const aRainbow = new Float32Array(count * 3);
     const positions = new Float32Array(count * 3);
 
     const theme = currentTheme();
@@ -243,37 +278,39 @@ function createLayer({ count, kind, colorFn, treeFn }) {
         }
 
         /**
-         * ---------- 散开位置：真正的 360° 三维球壳 ----------
+         * ---------- 散开位置：铺满整个屏幕的密集粒子云 ----------
          *
-         * 关键：用均匀球面采样 + 分层半径，让粒子彻底铺满空间，
-         * 不能有任何方向上的聚集（否则看起来还像树）。
-         *
-         * phi 用 acos 均匀采样（不是随机 y），保证球面上均匀；
-         * 半径用立方根分布，让体积内均匀而不是集中在壳上。
+         * 参考视频里散开后是「密密麻麻铺满画面」的一片彩色星尘，
+         * 不是稀疏的星空球壳。所以这里用：
+         *  - 立方根半径分布 → 体积内均匀（近处远处都有，纵深足）
+         *  - 半径范围放大到 38 → 相机视野被完全填满
+         *  - 少量「近景」粒子故意放得很近 → 形成明显的大小层次
          */
         {
             const u1 = Math.random();
             const u2 = Math.random();
             const theta = u1 * TAU;
             const phi = Math.acos(2 * u2 - 1);
-            // 立方根 → 球体内均匀（部分粒子在近处，部分在远处，有纵深）
-            const rad = 13 * Math.cbrt(0.25 + 0.75 * Math.random());
+
+            // 12% 的粒子放到很近的位置（大颗粒前景，增强纵深感）
+            const isNear = Math.random() < 0.12;
+            let rad;
+            if (isNear) {
+                rad = 9 + Math.random() * 8;
+            } else {
+                // 立方根 → 球体内均匀，最大到 38 把画面撑满
+                rad = 14 + 26 * Math.cbrt(Math.random());
+            }
+
             aScatter[i3] = rad * Math.sin(phi) * Math.cos(theta);
-            aScatter[i3 + 1] = rad * Math.cos(phi) * 0.92;
+            aScatter[i3 + 1] = rad * Math.cos(phi) * 0.95;
             aScatter[i3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
         }
 
-        // ---------- 满天位置：更大的球壳，更分散 ----------
-        {
-            const u1 = Math.random();
-            const u2 = Math.random();
-            const theta = u1 * TAU;
-            const phi = Math.acos(2 * u2 - 1);
-            const rad = 20 + 40 * Math.cbrt(Math.random());
-            aBurst[i3] = rad * Math.sin(phi) * Math.cos(theta);
-            aBurst[i3 + 1] = rad * Math.cos(phi) * 0.9;
-            aBurst[i3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
-        }
+        // aBurst 与 aScatter 相同（已合并两个状态，保留属性只为兼容）
+        aBurst[i3] = aScatter[i3];
+        aBurst[i3 + 1] = aScatter[i3 + 1];
+        aBurst[i3 + 2] = aScatter[i3 + 2];
 
         // ---------- 颜色 ----------
         colorFn(theme, colorA, colorB, t01(aTree[i3 + 1], h), meta);
@@ -289,6 +326,11 @@ function createLayer({ count, kind, colorFn, treeFn }) {
         aParams[i3 + 1] = meta.freq || 1.2;
         aParams[i3 + 2] = Math.random() * TAU;
         aKind[i] = kind;
+
+        // ---------- 彩虹相位：旋转变色时每颗粒子错开，形成波浪扫过的效果 ----------
+        aRainbow[i3] = Math.random();
+        aRainbow[i3 + 1] = Math.random();
+        aRainbow[i3 + 2] = Math.random();
     }
 
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -299,7 +341,8 @@ function createLayer({ count, kind, colorFn, treeFn }) {
     geometry.setAttribute('aColor2', new THREE.BufferAttribute(aColor2, 3));
     geometry.setAttribute('aParams', new THREE.BufferAttribute(aParams, 3));
     geometry.setAttribute('aKind', new THREE.BufferAttribute(aKind, 1));
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 100);
+    geometry.setAttribute('aRainbow', new THREE.BufferAttribute(aRainbow, 3));
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 120);
 
     const material = new THREE.ShaderMaterial({
         vertexShader,
@@ -312,6 +355,7 @@ function createLayer({ count, kind, colorFn, treeFn }) {
             uPixelRatio: { value: 1 },
             uDrift: { value: new THREE.Vector3(0.12, 0.18, 0.12) },
             uStarBoost: { value: 0 },
+            uColorCycle: { value: 0 },
         },
         transparent: true,
         depthWrite: false,
@@ -577,7 +621,7 @@ export function particleGroup() {
 }
 
 /** 每帧更新 uniform（CPU 只做这一件事）。 */
-export function updateParticleUniforms({ time, morph, rotate, pixelRatio, starBoost = 0 }) {
+export function updateParticleUniforms({ time, morph, rotate, pixelRatio, starBoost = 0, colorCycle = 0 }) {
     for (let i = 0; i < layers.length; i++) {
         const u = layers[i].material.uniforms;
         u.uTime.value = time;
@@ -585,6 +629,7 @@ export function updateParticleUniforms({ time, morph, rotate, pixelRatio, starBo
         u.uRotate.value = rotate;
         u.uPixelRatio.value = pixelRatio;
         u.uStarBoost.value = starBoost;
+        u.uColorCycle.value = colorCycle;
     }
 }
 
