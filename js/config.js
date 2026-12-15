@@ -5,46 +5,44 @@
 
 export const CONFIG = {
     colors: {
-        bg: 0x04070f,            // 深邃午夜蓝黑
-        fog: 0x04070f,
-        gold: 0xffd166,          // 香槟金
+        bg: 0x02040c,            // 深蓝黑（不是纯黑，留一点蓝调）
+        fog: 0x02040c,
+        gold: 0xffd166,
         warmGold: 0xffb347,
-        leafDark: 0x0d5a24,      // 深松绿
-        leafMid: 0x27b34d,       // 中绿
-        leafLight: 0x7dffa0,     // 亮绿（受光面）
+        leafDark: 0x0d5a24,
+        leafMid: 0x27b34d,
+        leafLight: 0x7dffa0,
         snow: 0xffffff,
-        // 碎彩：绿为主 + 红金蓝粉白点缀（参考视频里是彩色颗粒混在一起的）
         confetti: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xffffff, 0x5fd97a],
-        // 挂饰配色：红 / 金 / 蓝 / 粉 / 银
         ornaments: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xdfe9f5],
     },
 
     /**
-     * 树色主题。每个主题定义三层绿色（这里叫 leaf，实际是树身主色）、
-     * 碎彩点缀、挂球配色、地面光晕。
-     *
-     * 切换只改 instanceColor，不重建几何体，所以是瞬时的。
+     * 树色主题。每个主题定义三层主色、碎彩点缀、挂球配色、地面光晕、灯带色。
+     * 切换只改 GPU 端颜色 uniform / instanceColor，不重建几何体，所以是瞬时的。
      */
     themes: {
         green: {
             label: '经典绿',
             swatch: '#27b34d',
             gain: 1.0,
-            leafDark: 0x0d5a24,
-            leafMid: 0x27b34d,
-            leafLight: 0x7dffa0,
+            leafDark: 0x0a4a1e,
+            leafMid: 0x2fd35e,
+            leafLight: 0x9dffbb,
+            leafCool: 0x4fd8d8,      // 冰蓝绿点缀
             confetti: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xffffff, 0x5fd97a],
             ornaments: [0xff2d3a, 0xffd166, 0x2f8bff, 0xff7ab8, 0xdfe9f5],
-            ground: 0x6fd08a,
+            ground: 0x3fd97a,
             light: 0xffc93c,
         },
         white: {
             label: '雪白',
             swatch: '#e8f2ff',
-            gain: 0.92,
+            gain: 0.95,
             leafDark: 0x2b3f57,
-            leafMid: 0xa8c6e0,
+            leafMid: 0xbcd8ee,
             leafLight: 0xffffff,
+            leafCool: 0x9fdcff,
             confetti: [0x8fd0ff, 0xffd166, 0xff7ab8, 0xffffff],
             ornaments: [0xffd166, 0x2f8bff, 0xff2d3a, 0xffffff],
             ground: 0x9fc8e8,
@@ -53,10 +51,11 @@ export const CONFIG = {
         red: {
             label: '圣诞红',
             swatch: '#d42633',
-            gain: 1.5,           // 红色亮度感知低，需要提亮
+            gain: 1.55,
             leafDark: 0x4a0509,
-            leafMid: 0xd42432,
-            leafLight: 0xff8a8a,
+            leafMid: 0xe0303f,
+            leafLight: 0xff9a9a,
+            leafCool: 0xffb070,
             confetti: [0xffd166, 0xffffff, 0x2f9b47, 0xffe9a8],
             ornaments: [0xffd166, 0xffffff, 0x2f9b47, 0xffe9a8],
             ground: 0xd85a5a,
@@ -65,10 +64,11 @@ export const CONFIG = {
         gold: {
             label: '香槟金',
             swatch: '#e0b64a',
-            gain: 1.3,
+            gain: 1.32,
             leafDark: 0x4a3208,
-            leafMid: 0xe0b64a,
-            leafLight: 0xfff0c0,
+            leafMid: 0xe8c05a,
+            leafLight: 0xfff4c8,
+            leafCool: 0xffd166,
             confetti: [0xffffff, 0xff2d3a, 0x2f9b47, 0xffb347],
             ornaments: [0xff2d3a, 0x2f9b47, 0xffffff, 0x2f8bff],
             ground: 0xd4af37,
@@ -77,10 +77,11 @@ export const CONFIG = {
         blue: {
             label: '冰蓝',
             swatch: '#3f8fdd',
-            gain: 1.45,          // 蓝色亮度感知最低
+            gain: 1.5,
             leafDark: 0x07203f,
-            leafMid: 0x3f8fdd,
-            leafLight: 0xb8e8ff,
+            leafMid: 0x4a9ee8,
+            leafLight: 0xc8f0ff,
+            leafCool: 0x8fe8ff,
             confetti: [0xffffff, 0xffd166, 0xff7ab8, 0x8fd0ff],
             ornaments: [0xffd166, 0xffffff, 0xff7ab8, 0x8fd0ff],
             ground: 0x5aa8e8,
@@ -89,10 +90,11 @@ export const CONFIG = {
         pink: {
             label: '樱花粉',
             swatch: '#e86aa8',
-            gain: 1.3,
+            gain: 1.32,
             leafDark: 0x5a0f35,
-            leafMid: 0xe86aa8,
-            leafLight: 0xffd0e8,
+            leafMid: 0xf07ab8,
+            leafLight: 0xffe0f0,
+            leafCool: 0xffa8d8,
             confetti: [0xff8fc0, 0xffd166, 0x2f8bff, 0xffb8d8],
             ornaments: [0xffd166, 0xffffff, 0x2f8bff, 0xffb8d8],
             ground: 0xe88ab8,
@@ -103,40 +105,43 @@ export const CONFIG = {
     activeTheme: 'green',
 
     /**
-     * 画质档位。树叶是「星尘颗粒」—— 靠数量堆出颗粒感，不靠单个粒子大小。
-     * 运行时 perf.js 还会根据真实帧率继续往下调。
+     * 画质档位。
+     *
+     * 树叶/灯带/星尘/背景星空全部由 GPU 着色器驱动
+     * （ShaderMaterial + InstancedBufferAttributes），
+     * CPU 每帧只更新几个 uniform，所以粒子数可以开到几万而几乎不占主线程。
+     * 真正的瓶颈变成填充率，所以低端档主要降数量。
      */
     quality: {
-        high:   { foliage: 26000, lights: 760, ornaments: 130, dust: 1400, snow: 1100, pixelRatio: 2,   bloom: true },
-        medium: { foliage: 14000, lights: 520, ornaments: 100, dust: 800,  snow: 650,  pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 6000,  lights: 300, ornaments: 70,  dust: 400,  snow: 320,  pixelRatio: 1,   bloom: false },
+        high:   { foliage: 42000, lights: 16000, ornaments: 150, dust: 2400, stars: 3400, meteors: 8, pixelRatio: 2,   bloom: true },
+        medium: { foliage: 24000, lights: 10000, ornaments: 120, dust: 1300, stars: 2200, meteors: 6, pixelRatio: 1.5, bloom: true },
+        low:    { foliage: 12000, lights: 6000,  ornaments: 90,  dust: 750,  stars: 1300, meteors: 4, pixelRatio: 1,   bloom: false },
     },
 
     particles: {
         // 各层数量由 applyQuality() 在启动时按设备填入
         treeHeight: 24,
         treeRadius: 8,
-        leafSize: 0.075,         // ★ 极小颗粒：0.42 是"块"，0.11 是"点"，0.075 才是"尘"
-        lightSize: 0.20,         // 灯带小球尺寸
-        spiralTurns: 7,          // 灯带绕树圈数
+        leafSize: 0.20,          // 着色器里再乘 620/dist，实际屏幕上是 1.6~4px
+        lightSize: 0.30,         // 螺旋灯带略粗，但别糊成棉花
+        spiralTurns: 11,         // 金色螺旋绕 11 圈，从树底到树顶
+        spiralTopT: 0.97,        // 螺旋终点（占树高比例），几乎顶到星星
     },
 
     render: {
-        // pixelRatio 同样由 applyQuality() 填入
         maxPixelRatio: 2,
     },
 
     bloom: {
-        strength: 0.28,          // 别太糊：树叶本身是自发光，Bloom 只需要一点点溢出
-        radius: 0.4,
-        threshold: 0.82,         // 阈值高一些，只有最亮的部分才泛光
+        strength: 0.85,          // 星尘需要明显的泛光才像"发光"
+        radius: 0.62,
+        threshold: 0.42,         // 阈值低一些，让中等亮度的粒子也泛光
     },
 
     camera: {
         z: 50,
         minDistance: 15,
         maxDistance: 120,
-        /** 取景适配：竖屏按宽度算、横屏按高度算，取更"退"的那个 */
         fitWidth: 26,
         fitHeight: 38,
         minFov: 30,
@@ -145,41 +150,64 @@ export const CONFIG = {
 
     photos: {
         maxCount: 120,
-        ringRadius: 13,          // 气泡绕树半径
-        ringTurns: 2.5,          // 气泡沿高度绕几圈
-        bobAmplitude: 0.55,      // 上下浮动幅度
+        ringRadius: 13,
+        ringTurns: 2.5,
+        bobAmplitude: 0.55,
         bobSpeed: 0.7,
-        orbitSpeed: 0.06,        // 气泡自身缓慢绕树转
-        focusFill: 0.55,         // 放大后占画面短边比例
-        autoIntervalMs: 4000,    // 自动播放间隔
+        orbitSpeed: 0.06,
+        focusFill: 0.55,
+        autoIntervalMs: 4000,
         placeholderCount: 6,
         bubble: {
-            detailLimit: 40,     // 照片多于这个数就省掉阴影贴图，省内存
+            detailLimit: 40,
+        },
+        /** 全屏播放 */
+        fullscreen: {
+            dwellMs: 5200,       // 每张停留
+            fadeMs: 900,         // 淡入淡出
+            kenBurns: 0.14,      // 电影级缓慢缩放幅度（1 → 1+0.14）
         },
     },
 
     gestures: {
-        fistExtensionRatio: 1.5, // 低于此值 → 握拳
-        openExtensionRatio: 1.75,// 高于此值 → 张开
-        pinchRatio: 0.35,        // 拇指食指指尖距离（相对手掌长）
-        pointExtension: 1.45,    // 食指伸出阈值（"指"手势也当捏合）
+        fistExtensionRatio: 1.5,
+        openExtensionRatio: 1.75,
+        pinchRatio: 0.35,
+        pointExtension: 1.45,
         minHandSize: 0.02,
-        confirmFrames: 3,        // 防抖：连续 N 次同结果才切状态（约 150–200ms）
-        detectFps: 18,           // 手势识别限频（每秒最多这么多次）
-        handRotateGain: 3.2,     // 手左右移动 → 旋转的跟随速度
-        handTiltGain: 2.4,       // 手上下移动 → 俯仰
+        confirmFrames: 3,
+        detectFps: 20,
+
+        /**
+         * 捏合速度 → 旋转速度（本次的核心交互）。
+         *
+         * 不把「是否捏合」当开关，而是取拇指食指间距 d(t) 的变化率：
+         *     spinSpeed = clamp(|d'(t)| * gain, 0, maxSpin)
+         * 捏得越快转得越快，松手后按 inertia 衰减。
+         *
+         * 标定参考（pinchRatio 是相对手掌长的比值，范围 0~1）：
+         *  - 慢慢捏：每秒变化约 0.05 → 0.05 × 6 = 0.3 rad/s（慢转）
+         *  - 正常捏：每秒变化约 0.3  → 0.3 × 6 = 1.8 rad/s（正常）
+         *  - 快速捏：每秒变化约 0.8  → 0.8 × 6 = 4.8 → 被 max 钳到 3.4（快转）
+         */
+        pinchSpinGain: 6,        // 灵敏度：距离变化率 × 这个系数
+        pinchSpinMax: 3.4,       // 最大角速度（rad/s）
+        pinchSpinIdle: 0.15,     // 捏住不动时的基础转速（避免完全停死）
+        pinchSpinSmooth: 0.18,   // 平滑滤波系数（越小越顺滑、越迟滞）
+        pinchInertia: 1.9,       // 松手后角速度衰减系数（越大停得越快）
+        pinchDeadZone: 0.008,    // 小于这个变化率视为手抖（0.008 ≈ 每秒 0.8% 掌长）
     },
 
     perf: {
         targetFps: 55,
-        downgradeBelow: 45,      // 连续低于这个帧率就降档
+        downgradeBelow: 45,
         sampleMs: 2000,
         maxDowngrades: 3,
     },
 
     music: {
-        volume: 0.22,            // 轻音乐当背景，默认音量别大
-        folder: './audio/',      // 有 mp3 就优先用（见 使用说明）
+        volume: 0.22,
+        folder: './audio/',
         tracks: [
             { id: 'jingle', name: 'Jingle Bells', file: 'jingle-bells.mp3' },
             { id: 'silent', name: 'Silent Night', file: 'silent-night.mp3' },
@@ -189,7 +217,6 @@ export const CONFIG = {
 
     preload: {
         manifest: './images/manifest.json',
-        // 没有任何本地照片时的兜底示例图（离线会静默失败，改用程序化占位图）
         fallbackImages: [
             'https://images.unsplash.com/photo-1543589077-47d81606c1bf?q=80&w=600',
             'https://images.unsplash.com/photo-1576919228236-a097c32a5cd4?q=80&w=600',
@@ -204,14 +231,16 @@ export const CONFIG = {
  */
 export const STATE = {
     mode: 'TREE',
-    modeVersion: 0,               // 每次切形态 +1，粒子据此判断要不要重算
+    modeVersion: 0,
     focusTarget: null,
     hand: { detected: false, x: 0, y: 0, hands: 0 },
     rotation: { x: 0, y: 0 },
+    /** 由捏合速度驱动的额外自转（rad/s），松手后按惯性衰减 */
+    spin: { velocity: 0, pinching: false, lastDist: 0 },
     userControllingCamera: false,
-    started: false,               // 是否已点过「开始」
-    statusLocked: false,          // 自动播放等场景锁定状态条文案
-    theme: 'green',               // 当前树色主题
+    started: false,
+    statusLocked: false,
+    theme: 'green',
 };
 
 /** 取当前主题对象（找不到就退回经典绿）。 */
@@ -224,7 +253,7 @@ export function themeNames() {
     return Object.keys(CONFIG.themes);
 }
 
-/** 切换形态的唯一入口（粒子据此知道要重新排布）。 */
+/** 切换形态的唯一入口。 */
 export function setStateMode(mode) {
     if (STATE.mode === mode) return false;
     STATE.mode = mode;
@@ -238,18 +267,24 @@ export function setStateMode(mode) {
  */
 export function applyQuality(forcedTier) {
     const forced = forcedTier ?? new URLSearchParams(location.search).get('quality');
-    // 必须用 hasOwnProperty：CONFIG.quality 是普通对象字面量，?quality=toString
-    // 之类会顺着原型链取到函数，最终 setPixelRatio(NaN) 把画布尺寸变成 0。
     const valid = forced !== null && Object.prototype.hasOwnProperty.call(CONFIG.quality, forced);
     const tier = valid ? forced : detectTier();
 
-    const { foliage, lights, ornaments, dust, snow, pixelRatio, bloom } = CONFIG.quality[tier];
-    Object.assign(CONFIG.particles, { foliage, lights, ornaments, dust, snow });
-    Object.assign(CONFIG.render, { pixelRatio, bloom });
+    const q = CONFIG.quality[tier];
+    Object.assign(CONFIG.particles, {
+        foliage: q.foliage,
+        lights: q.lights,
+        ornaments: q.ornaments,
+        dust: q.dust,
+        stars: q.stars,
+        meteors: q.meteors,
+    });
+    Object.assign(CONFIG.render, { pixelRatio: q.pixelRatio, bloom: q.bloom });
     CONFIG.activeQuality = tier;
 
     return tier;
 }
+
 function detectTier() {
     const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
     const cores = navigator.hardwareConcurrency || 4;
@@ -266,9 +301,16 @@ export function downgradeQuality() {
     const idx = order.indexOf(CONFIG.activeQuality);
     if (idx < 0 || idx >= order.length - 1) return null;
     const next = order[idx + 1];
-    const { foliage, lights, ornaments, dust, snow, pixelRatio, bloom } = CONFIG.quality[next];
-    Object.assign(CONFIG.particles, { foliage, lights, ornaments, dust, snow });
-    Object.assign(CONFIG.render, { pixelRatio, bloom });
+    const q = CONFIG.quality[next];
+    Object.assign(CONFIG.particles, {
+        foliage: q.foliage,
+        lights: q.lights,
+        ornaments: q.ornaments,
+        dust: q.dust,
+        stars: q.stars,
+        meteors: q.meteors,
+    });
+    Object.assign(CONFIG.render, { pixelRatio: q.pixelRatio, bloom: q.bloom });
     CONFIG.activeQuality = next;
     return next;
 }
