@@ -495,6 +495,16 @@ input[type='file'] {
  * 导致 MediaPipe 读不到帧、手势失灵。
  * 用 visibility + opacity 隐藏，video 元素仍在后台正常解码。
  */
+/* 手部关键点骨架叠加层（画在摄像头预览上） */
+.hand-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+}
+
 #webcam-wrapper.preview-hidden {
     opacity: 0 !important;
     visibility: hidden !important;
