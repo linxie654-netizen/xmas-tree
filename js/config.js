@@ -107,14 +107,13 @@ export const CONFIG = {
     /**
      * 画质档位。
      *
-     * 散开时要「铺满整个屏幕、颗粒感十足」，所以粒子数比之前更高。
-     * 所有粒子都在 GPU 着色器里算位置，CPU 每帧只写 uniform，
-     * 所以数量上去了也不会卡主线程。
+     * 螺旋粒子数下调：18000 粒挤在锥面上会互相叠加成白带，
+     * 反而不如 7000 粒清晰。加色混合下「少而精」比「多而糊」好看。
      */
     quality: {
-        high:   { foliage: 56000, lights: 18000, ornaments: 520, glow: 1100, dust: 4200, stars: 4200, meteors: 10, pixelRatio: 2,   bloom: true },
-        medium: { foliage: 34000, lights: 11000, ornaments: 380, glow: 700,  dust: 2600, stars: 2800, meteors: 7,  pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 18000, lights: 6500,  ornaments: 280, glow: 450,  dust: 1400, stars: 1600, meteors: 5,  pixelRatio: 1,   bloom: false },
+        high:   { foliage: 52000, lights: 7000,  ornaments: 480, glow: 800, dust: 3600, stars: 5200, meteors: 26, pixelRatio: 2,   bloom: true },
+        medium: { foliage: 32000, lights: 4500,  ornaments: 360, glow: 560, dust: 2200, stars: 3400, meteors: 18, pixelRatio: 1.5, bloom: true },
+        low:    { foliage: 18000, lights: 2800,  ornaments: 260, glow: 400, dust: 1200, stars: 2000, meteors: 12, pixelRatio: 1,   bloom: false },
     },
 
     particles: {
@@ -132,9 +131,20 @@ export const CONFIG = {
     },
 
     bloom: {
-        strength: 0.85,          // 星尘需要明显的泛光才像"发光"
-        radius: 0.62,
-        threshold: 0.42,         // 阈值低一些，让中等亮度的粒子也泛光
+        /**
+         * Bloom 参数（关键：不能过曝）
+         *
+         * 之前 strength 0.85 / threshold 0.42 太低 —— 8 万粒子本身已经
+         * 很亮，泛光再叠上去整棵树糊成白团，绿色完全消失。
+         *
+         * 现在：
+         *  - strength 0.35：只给一点点溢出，保留颜色
+         *  - threshold 0.78：只有真正高光的部分（星星、灯带芯）才泛光
+         *  - radius 0.45：光晕收得紧一些，不糊
+         */
+        strength: 0.35,
+        radius: 0.45,
+        threshold: 0.78,
     },
 
     camera: {
