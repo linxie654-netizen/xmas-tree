@@ -305,12 +305,14 @@ const meteorFragment = /* glsl */ `
 `;
 
 /** 拖尾点数：越多越连续（40 点 × 26 条 = 1040 个顶点，开销可忽略） */
-const TRAIL_LEN = 40;
+/** 拖尾点数：60 点连成更连续的细长光带 */
+const TRAIL_LEN = 60;
 const METEOR_TINTS = [
-    [1.0, 0.92, 0.72],  // 金
+    [1.0, 0.94, 0.76],  // 金
     [1.0, 1.0, 1.0],    // 银白
-    [0.75, 0.85, 1.0],  // 蓝
-    [0.88, 0.78, 1.0],  // 紫
+    [0.72, 0.86, 1.0],  // 冰蓝
+    [0.92, 0.76, 1.0],  // 紫
+    [1.0, 0.82, 0.62],  // 橙金
 ];
 
 /**
@@ -339,48 +341,53 @@ class Meteor {
         this.brightness = 1;
         this.size = 2.5;
         this.depth = 0;      // 0=远 1=中 2=近
+        this.wobble = 0;     // 轻微摆动相位
     }
 
     /**
      * 重新激活。
-     * @param {number} intensity 0=成型模式 1=散开模式（数量和速度都更强）
+     * @param {number} intensity 0=成型模式 1=散开模式
      */
     reset(intensity = 0) {
         /**
-         * 起点：从画面上方的「穹顶」随机位置，而不是一条线。
-         * 这样流星从各个方向斜着划过，不会全是同一个角度。
+         * 起点：从画面上方的大范围穹顶随机位置，
+         * 让流星从各个方向斜着划过，形成「流星雨」而不是同一条线。
          */
-        const spread = 160;
+        const spread = 220;
         const startX = THREE.MathUtils.randFloatSpread(spread);
-        const startZ = THREE.MathUtils.randFloatSpread(spread * 0.7) - 15;
-        const startY = 60 + Math.random() * 40;
+        const startZ = THREE.MathUtils.randFloatSpread(spread * 0.75) - 20;
+        const startY = 55 + Math.random() * 55;
         this.head.set(startX, startY, startZ);
 
-        // 方向：主要向下，横向随机（0.9π 范围）
-        const angle = (Math.random() - 0.5) * Math.PI * 0.95;
+        // 方向：主要向下，横向随机
+        const angle = (Math.random() - 0.5) * Math.PI * 1.05;
         this.dir.set(
             Math.sin(angle),
-            -Math.cos(angle) * (0.85 + Math.random() * 0.3),
-            (Math.random() - 0.5) * 0.55
+            -Math.cos(angle) * (0.82 + Math.random() * 0.35),
+            (Math.random() - 0.5) * 0.6
         ).normalize();
 
-        // 三层景深：远（慢、暗、小）/ 中 / 近（快、亮、大）
+        // 三层景深
         const r = Math.random();
-        this.depth = r < 0.4 ? 0 : r < 0.75 ? 1 : 2;
-        const depthSpeed = [0.7, 1.05, 1.6][this.depth];
-        const depthBright = [0.45, 0.65, 0.85][this.depth];
-        const depthSize = [2.2, 3.0, 4.0][this.depth];
+        this.depth = r < 0.38 ? 0 : r < 0.72 ? 1 : 2;
+        const depthSpeed = [0.75, 1.15, 1.75][this.depth];
+        const depthBright = [0.5, 0.72, 0.95][this.depth];
+        const depthSize = [2.4, 3.2, 4.2][this.depth];
 
-        // 偶发「大型流星」：又亮又长又快
-        const isBig = Math.random() < 0.22 + intensity * 0.14;
+        // 「火流星」：又亮又长又快，约 18%
+        const isBig = Math.random() < 0.18 + intensity * 0.1;
 
-        this.speed = (34 + Math.random() * 48) * depthSpeed * (1 + intensity * 0.35) * (isBig ? 2.0 : 1);
-        // 拖尾更长，看起来才像流星而不是小亮点
-        this.length = (16 + Math.random() * 22) * (1 + intensity * 0.55) * (isBig ? 2.3 : 1);
-        this.brightness = (1.1 + Math.random() * 0.7) * depthBright * (isBig ? 2.2 : 1);
-        this.size = depthSize * (isBig ? 1.5 : 1);
-        this.life = 1.2 + Math.random() * 1.2 + (isBig ? 0.6 : 0);
+        this.speed = (38 + Math.random() * 55) * depthSpeed * (1 + intensity * 0.4) * (isBig ? 2.2 : 1);
+        /**
+         * 拖尾长度：这是「好看」的关键。
+         * 之前 16~38，太短像小亮点。现在 28~70，形成长划痕。
+         */
+        this.length = (28 + Math.random() * 42) * (1 + intensity * 0.6) * (isBig ? 2.4 : 1);
+        this.brightness = (1.3 + Math.random() * 0.9) * depthBright * (isBig ? 2.4 : 1);
+        this.size = depthSize * (isBig ? 1.6 : 1);
+        this.life = 1.4 + Math.random() * 1.4 + (isBig ? 0.8 : 0);
         this.age = 0;
+        this.wobble = Math.random() * Math.PI * 2;
         this.active = true;
 
         for (let i = 0; i < this.trailPoints; i++) {
@@ -400,19 +407,30 @@ class Meteor {
 
         this.head.addScaledVector(this.dir, this.speed * dt);
 
-        // 拖尾沿反方向铺开；前 0.3 秒逐渐拉长（避免一出现就满长）
-        const grow = Math.min(1, this.age / 0.28);
+        // 拖尾沿反方向铺开；前 0.2 秒逐渐拉长
+        const grow = Math.min(1, this.age / 0.2);
         const len = this.length * grow;
         const n = this.trailPoints;
-        const fade = 1 - Math.pow(this.age / this.life, 2.4);
+        const fade = 1 - Math.pow(this.age / this.life, 2.6);
+
+        /**
+         * 拖尾用「渐细 + 轻微弯曲」：
+         * 真实流星拖尾不是直线，会有极轻微的弧度。
+         */
+        const curl = Math.sin(this.age * 2.4 + this.wobble) * len * 0.035;
 
         for (let i = 0; i < n; i++) {
             const k = i / (n - 1);
             const i3 = i * 3;
-            this.positions[i3] = this.head.x - this.dir.x * len * k;
+            const bend = Math.sin(k * Math.PI) * curl;
+            this.positions[i3] = this.head.x - this.dir.x * len * k + bend;
             this.positions[i3 + 1] = this.head.y - this.dir.y * len * k;
             this.positions[i3 + 2] = this.head.z - this.dir.z * len * k;
-            this.alphas[i] = (1 - k) * fade;
+            /**
+             * 拖尾透明度：头部 1，尾部 0。
+             * 用 pow 2.2 让尾部衰减更快，形成「渐细」而不是均匀变淡。
+             */
+            this.alphas[i] = Math.pow(1 - k, 2.2) * fade;
         }
     }
 
@@ -545,12 +563,12 @@ export function updateSky(time, dt, pixelRatio, morph = 0) {
     nextMeteorAt -= dt;
     if (nextMeteorAt <= 0) {
         /**
-         * 一次可能放多条：树状态偶尔来 1~2 条，散开状态成片来。
-         * 池子里有多少空闲就放多少，不 new。
+         * 一次放多条，形成「流星雨」的密集感。
+         * 用户要求「背景多点流星雨」→ 提高每批数量。
          */
         const burst = intensity > 0.4
-            ? 1 + Math.floor(Math.random() * 3)   // 散开：1~3 条一起
-            : Math.random() < 0.35 ? 2 : 1;       // 树状态：偶尔两条
+            ? 3 + Math.floor(Math.random() * 5)   // 散开：3~7 条一起
+            : 1 + Math.floor(Math.random() * 3);  // 树状态：1~3 条
 
         let spawned = 0;
         for (let k = 0; k < burst; k++) {
@@ -561,12 +579,12 @@ export function updateSky(time, dt, pixelRatio, morph = 0) {
         }
 
         /**
-         * 生成间隔：
-         *  - 成型模式 0.35~1.1 秒（背景一直有流星划过，但不抢戏）
-         *  - 散开模式 0.08~0.35 秒（密集流星雨）
+         * 生成间隔大幅缩短，让天空一直有流星划过。
+         *  - 树状态 0.12~0.45 秒
+         *  - 散开状态 0.04~0.16 秒（几乎连续）
          */
-        const baseMin = 0.35 - intensity * 0.27;
-        const baseMax = 1.1 - intensity * 0.75;
+        const baseMin = 0.12 - intensity * 0.08;
+        const baseMax = 0.45 - intensity * 0.29;
         nextMeteorAt = baseMin + Math.random() * (baseMax - baseMin);
     }
 
