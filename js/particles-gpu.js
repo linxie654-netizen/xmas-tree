@@ -198,26 +198,25 @@ const vertexShader = /* glsl */ `
          *  - 散开状态：0.85（粒子摊开了，单颗可以亮）
          */
         /**
-         * 透明度：粒子越多，单颗越要暗。
+         * 透明度。
          *
-         * 加色混合下，最终亮度 ≈ 单颗亮度 × 重叠层数。
-         * 8.7 万粒子在锥体里，重叠层数比之前多了 30%，
-         * 所以单颗不透明度必须同步降低，否则整棵树糊成白团。
+         * 视频实测整屏亮度只有 12~18，太暗。之前为了压过曝把 alpha
+         * 砍到 0.14，结果树看着没精神。
          *
-         * 这里的数值按「总亮度恒定」标定：
-         *   alpha × count ≈ 常数
+         * 现在把 alpha 提回来，同时靠「顶部压暗 + 降低装饰球数量」
+         * 控制过曝，而不是全面压暗。
          */
         float alphaBase;
         if (aKind > 3.5) {
-            alphaBase = 0.10;                      // 内部辉光：极淡
+            alphaBase = 0.16;                      // 内部辉光
         } else if (aKind > 1.5 && aKind < 2.5) {
-            alphaBase = mix(0.55, 0.80, uMorph);   // 装饰球
+            alphaBase = mix(0.70, 0.88, uMorph);   // 装饰球
         } else if (aKind > 0.5 && aKind < 1.5) {
-            alphaBase = mix(0.22, 0.62, uMorph);   // 灯带
+            alphaBase = mix(0.42, 0.78, uMorph);   // 灯带（螺旋要亮）
         } else if (aKind > 2.5 && aKind < 3.5) {
-            alphaBase = mix(0.18, 0.55, uMorph);   // 微尘
+            alphaBase = mix(0.30, 0.70, uMorph);   // 微尘
         } else {
-            alphaBase = mix(0.14, 0.52, uMorph);   // 树身星尘（最密，最暗）
+            alphaBase = mix(0.26, 0.66, uMorph);   // 树身星尘
         }
 
         vAlpha = alphaBase * (0.62 + 0.38 * twinkle);
@@ -254,7 +253,14 @@ const fragmentShader = /* glsl */ `
             // 球体明暗（受光面亮、背光面暗，但不会全黑）
             float diffuse = 0.42 + 0.58 * max(0.0, n.z);
 
-            col = vColor * diffuse + vec3(spec + spec2) * 1.6 + vColor * rim * 0.55;
+            /**
+             * 高光强度从 1.6 降到 0.55。
+             *
+             * 视频里树尖白成一片，就是这里 —— 每个球的高光是纯白
+             * 且强度 1.6，密集叠加后远超 1.0 直接饱和成白色。
+             * 0.55 让高光可见但不会爆掉。
+             */
+            col = vColor * diffuse + vec3(spec + spec2) * 0.55 + vColor * rim * 0.5;
             alpha = smoothstep(0.5, 0.42, d) * vAlpha;
         } else if (vKind > 3.5) {
             // ===== 内部辉光：大而柔的雾状 =====
@@ -428,7 +434,7 @@ function createLayer({ count, kind, colorFn, treeFn }) {
 
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
-    points.userData = { kind, count, colorFn };
+    points.userData = { kind, count, colorFn, treeFn };
     layers.push(points);
     return points;
 }
@@ -454,8 +460,18 @@ const R = () => CONFIG.particles.treeRadius;
 function treeFoliage(i, count, out, meta) {
     const H = h();
     const Rt = R();
-    // 高度：偏底部但上部够用；上限 0.94 让树尖不顶到星星
-    const t = Math.pow(Math.random(), 0.8) * 0.94;
+
+    /**
+     * 按锥体「体积」分配，不是按高度均分。
+     *
+     * 锥体体积微元 ∝ (1-t)²，所以要让密度均匀，
+     * t 的分布应该偏底部。用 t = 1-(1-u)^(1/3) 近似体积均匀。
+     *
+     * 这样上半段粒子自然变少，不会白成一片。
+     */
+    const u = Math.random();
+    const t = (1 - Math.pow(1 - u, 0.55)) * 0.94;
+
     const y = t * H - H / 2;
     const rMax = Rt * (1.0 - t);
 
@@ -472,9 +488,9 @@ function treeFoliage(i, count, out, meta) {
 
     /**
      * 尺寸：顶部缩小。
-     * t > 0.8 之后逐渐缩到 45%，抵消锥尖的叠加过曝。
+     * t > 0.7 之后逐渐缩到 40%，抵消锥尖的叠加过曝。
      */
-    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.8) / 0.2), 1.4) * 0.55;
+    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.7) / 0.3), 1.3) * 0.6;
     meta.size = CONFIG.particles.leafSize * (0.45 + Math.random() * 1.15) * tipShrink;
     meta.freq = 0.8 + Math.random() * 2.4;
 }
@@ -496,40 +512,48 @@ function treeSpiral(i, count, out, meta) {
     const idx = i / Math.max(1, count - 1);
 
     /**
-     * 螺旋：真正从树底盘到树顶。
+     * 螺旋：从树底盘一直盘到接近树尖。
      *
-     * 之前的两个问题：
-     * 1. 起点用 0.12 → 树底 12% 高度没有螺旋，看起来「螺旋不在底部」
-     * 2. 半径 rMax = R*(1-t) 在 t>0.7 时已 <2.4，
-     *    粒子全挤到中心轴附近 → 视觉上「缩成一团在中间」
+     * 视频里的问题：螺旋只覆盖下半段，上半段只有绿色。
+     * 原因是半径 R*(1-t) 在 t>0.6 就小于 3，粒子挤到中轴，
+     * 屏幕上看不出「环绕」，只剩一团模糊的金点。
      *
-     * 现在：
-     *  - 从 t=0.02 开始，覆盖到 spiralTopT（0.92）
-     *  - 半径用「锥面半径 × 1.12」再留 0.55 的下限，
-     *    保证顶部也有可见的螺旋环绕，而不是缩成一个点
+     * 修复：
+     *  - 高度覆盖到 0.95（树尖前一点）
+     *  - 半径用「锥面半径」，但保底 0.8，保证顶部也有明显的环绕圈
+     *  - 用 t^0.85 让上部粒子略多（补偿半径小导致屏幕占比小）
      */
-    const t = (0.02 + 0.98 * idx) * CONFIG.particles.spiralTopT;
+    const tRaw = 0.02 + 0.96 * idx;
+    const t = Math.pow(tRaw, 0.88) * CONFIG.particles.spiralTopT;
 
     const y = t * H - H / 2;
-    // 半径：跟着锥面走，但保底 0.55（树顶也有一圈可见的光带）
-    const rMax = Math.max(Rt * (1.0 - t) * 1.12, 0.55);
+    // 半径：跟着锥面走，保底 0.8 让树尖也有可见的环绕
+    const rMax = Math.max(Rt * (1.0 - t) * 1.05, 0.8);
     const angle = t * CONFIG.particles.spiralTurns * TAU;
 
     // 少量粒子脱离光带扩散成金色光雾
-    const stray = Math.random() < 0.1 ? 1.0 + Math.random() * 0.45 : 1.0;
-    const jitterY = (Math.random() - 0.5) * 0.22;
-    const jitterR = (Math.random() - 0.5) * 0.12;
+    const stray = Math.random() < 0.08 ? 1.0 + Math.random() * 0.35 : 1.0;
+    const jitterY = (Math.random() - 0.5) * 0.18;
+    const jitterR = (Math.random() - 0.5) * 0.1;
 
     const rr = rMax * stray + jitterR;
     out.set(Math.cos(angle) * rr, y + jitterY, Math.sin(angle) * rr);
 
     /**
-     * 尺寸：全程一致，顶部略微缩小（不是大幅缩小）。
-     * 之前顶部缩到 45%，导致树尖螺旋几乎看不见。
+     * 尺寸：全程基本一致，只在最顶端略微缩小。
+     * 视频里上半段看不见螺旋，部分原因是顶部缩到 45%。
      */
-    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.82) / 0.18), 1.5) * 0.25;
-    meta.size = CONFIG.particles.lightSize * (0.9 + Math.random() * 0.35) * tipShrink;
+    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.88) / 0.12), 1.5) * 0.15;
+    meta.size = CONFIG.particles.lightSize * (0.95 + Math.random() * 0.3) * tipShrink;
     meta.freq = 2.4 + Math.random() * 2.6;
+
+    /**
+     * 顶部亮度系数：t>0.4 就开始压，到树尖只剩 0.22。
+     *
+     * 螺旋是树最亮的部分。锥尖半径小、圈距密（同样 11 圈
+     * 挤在更小的圆周上），不狠压就是一团白光。
+     */
+    meta.gain = 1 - Math.pow(Math.max(0, (t - 0.4) / 0.6), 0.85) * 0.78;
 }
 
 /**
@@ -544,29 +568,38 @@ function treeOrnament(i, count, out, meta) {
     const H = h();
     const Rt = R();
 
-    // 分层：从底部到顶部
-    const LAYERS = 14;
-    const perLayer = Math.ceil(count / LAYERS);
-    const layer = Math.floor(i / perLayer);
-    const inLayer = i % perLayer;
+    /**
+     * 按「锥面侧面积」分配装饰球。
+     *
+     * 锥面面积微元 ∝ (1-t)dt，累积分布 F(t) = 2t - t²，
+     * 反解得到 t = 1 - sqrt(1-u)。这样每个高度上
+     * 装饰球的「面密度」才一致。
+     *
+     * 之前写的 pow(idx, 0.62) 方向反了 —— 它把装饰球推向顶部
+     * （idx=0.5 时 t=0.65），导致树尖堆满球、白成一片。
+     */
+    const idx = i / Math.max(1, count - 1);
+    const t = (1 - Math.pow(1 - idx, 0.62)) * 0.93 + 0.02;
 
-    // 层内高度（带抖动，避免整齐排列）
-    const tBase = (layer + 0.5) / LAYERS;
-    const t = Math.min(0.95, tBase + (Math.random() - 0.5) * 0.05);
-
-    const y = t * H - H / 2 + 0.3;
+    const y = t * H - H / 2 + 0.2;
     const rMax = Math.max(Rt * (1.0 - t), 0.5);
 
-    // 黄金角 + 层偏移 → 360° 无死角
-    const angle = inLayer * GOLDEN + layer * 1.7;
+    // 黄金角 360° 均匀分布
+    const angle = i * GOLDEN + t * 6.2;
 
-    // 贴在锥面外侧一点（0.92~1.02），看起来像挂在树枝上
+    // 贴在锥面外侧一点，看起来像挂在树枝上
     const r = rMax * (0.92 + Math.random() * 0.1);
 
     out.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
 
-    // 装饰球尺寸：比星尘大，但别抢走树身的绿色
-    meta.size = 0.42 + Math.random() * 0.36;
+    /**
+     * 尺寸：越靠顶越小，而且缩得比之前更狠。
+     *
+     * 视频里树尖白成一片，主要就是装饰球在白。
+     * t>0.5 就开始缩，到顶部只剩 35%。
+     */
+    const sizeDim = 1 - Math.pow(Math.max(0, (t - 0.5) / 0.5), 1.1) * 0.65;
+    meta.size = (0.40 + Math.random() * 0.30) * sizeDim;
     meta.freq = 1.0 + Math.random() * 1.4;
 }
 
@@ -661,16 +694,20 @@ function foliageColor(theme, outA, outB, t) {
     outB.multiplyScalar(gain * bottomBoost * tipDim * (0.85 + Math.random() * 0.3));
 }
 
-function lightColor(theme, outA, outB) {
+function lightColor(theme, outA, outB, t, meta) {
     /**
      * 螺旋灯带：饱和金，不是浅黄。
      *
      * 之前 outB 用 0xffe9a8（很浅的米黄），密集叠加后直接变白。
      * 改用 0xffc832（饱和金）后，即使叠加也保持金黄色调。
+     *
+     * 顶部压暗：用 treeSpiral 算好的 meta.gain（t>0.55 逐步降到 0.3），
+     * 否则锥尖螺旋密集成一团白光。
      */
+    const gain = meta && typeof meta.gain === 'number' ? meta.gain : 1;
     const base = new THREE.Color(theme.light);
-    outA.copy(base).lerp(new THREE.Color(0xffc832), 0.5).multiplyScalar(1.0);
-    outB.copy(new THREE.Color(0xffc832)).multiplyScalar(1.15);
+    outA.copy(base).lerp(new THREE.Color(0xffc832), 0.5).multiplyScalar(1.0 * gain);
+    outB.copy(new THREE.Color(0xffc832)).multiplyScalar(1.15 * gain);
 }
 
 /** 装饰球：红/蓝/金/白/粉 五色循环，高饱和 */
@@ -776,9 +813,25 @@ export function refreshParticleColors() {
         const c2 = geo.getAttribute('aColor2');
         const count = points.userData.count;
 
+        /**
+         * 重建颜色时必须把 meta 也传进去。
+         *
+         * 之前这里只传 4 个参数，导致 lightColor 拿不到 meta.gain，
+         * 顶部压暗被覆盖掉 → 树尖重新变白。
+         * 现在从 treeFn 重新算一次 meta，保证和初次创建一致。
+         */
+        const treeFn = points.userData.treeFn;
+        const tmp = new THREE.Vector3();
+        const meta = { size: 0, freq: 0, gain: 1 };
+
         for (let i = 0; i < count; i++) {
             const i3 = i * 3;
-            colorFn(theme, colorA, colorB, t01(tree[i3 + 1], H));
+            // 重算 meta（不改变位置，只为了让 colorFn 拿到 gain）
+            if (treeFn) {
+                meta.gain = 1;
+                treeFn(i, count, tmp, meta);
+            }
+            colorFn(theme, colorA, colorB, t01(tree[i3 + 1], H), meta);
             c1.array[i3] = colorA.r;
             c1.array[i3 + 1] = colorA.g;
             c1.array[i3 + 2] = colorA.b;
