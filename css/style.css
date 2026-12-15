@@ -195,14 +195,16 @@ html, body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding-top: calc(34px + env(safe-area-inset-top, 0px));
+    /* 标题抬高：原来 34px 会和星星/树尖挤在一起 */
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
     transition: opacity 0.5s ease;
 }
 
 .page-title {
     margin: 0;
     font-family: 'Cinzel', serif;
-    font-size: clamp(24px, 5.2vw, 52px);
+    /* 略缩字号 + 抬高位置，给树顶星星让出空间 */
+    font-size: clamp(20px, 4.4vw, 44px);
     font-weight: 400;
     letter-spacing: 7px;
     text-align: center;
@@ -212,6 +214,7 @@ html, body {
     -webkit-text-fill-color: transparent;
     opacity: 0.92;
     text-shadow: 0 0 60px rgba(252, 238, 167, 0.4);
+    transform: translateY(-6px);
 }
 
 /* ============ 控件 ============ */
@@ -673,7 +676,7 @@ input[type='file'] {
         height: 32px;
     }
 
-    #ui-layer { padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
+    #ui-layer { padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
 
     #webcam-wrapper {
         width: 84px;
@@ -916,7 +919,7 @@ body.scene-fullscreen .controls-wrapper {
 
 /* 全屏时顶部留白收紧 */
 body.scene-fullscreen #ui-layer {
-    padding-top: calc(24px + env(safe-area-inset-top, 0px));
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
 }
 
 /* ============ 相框选择器 ============ */
