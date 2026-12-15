@@ -407,14 +407,14 @@ const R = () => CONFIG.particles.treeRadius;
  * 树身星尘：锥体体积内均匀，360° 都有。
  *
  * 顶部修正：
- * 锥尖处截面积趋近 0，粒子挤在一起会叠加过曝。
- * 所以顶部粒子「尺寸缩小 + 数量摊薄」，让视觉密度均匀。
+ * 1. 锥尖截面积趋近 0，粒子挤在一起会叠加过曝 → 顶部粒子缩小
+ * 2. 树尖不能顶到星星 → 高度上限压到 0.94，给星星留空间
  */
 function treeFoliage(i, count, out, meta) {
     const H = h();
     const Rt = R();
-    // 高度：偏底部但上部够用
-    const t = Math.pow(Math.random(), 0.8);
+    // 高度：偏底部但上部够用；上限 0.94 让树尖不顶到星星
+    const t = Math.pow(Math.random(), 0.8) * 0.94;
     const y = t * H - H / 2;
     const rMax = Rt * (1.0 - t);
 
