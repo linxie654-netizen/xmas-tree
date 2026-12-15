@@ -158,6 +158,49 @@ export function applyPixelRatio() {
     if (composer) composer.setPixelRatio(dpr);
 }
 
+/**
+ * 只重排渲染尺寸，不动相机、不动 controls。
+ *
+ * 全屏切换时用它：画布要跟着新尺寸变，但相机取景必须保持不变。
+ *
+ * 关键：composer 的 renderTarget 必须和 renderer 同尺寸，
+ * 否则 Bloom 采样错位 → 画面整体变暗变淡（这就是「全屏变淡」的原因）。
+ */
+export function resizeRenderer() {
+    if (!renderer) return;
+
+    const container = document.getElementById('canvas-container');
+    let w = window.innerWidth;
+    let h = window.innerHeight;
+    if (container) {
+        const r = container.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+            w = Math.round(r.width);
+            h = Math.round(r.height);
+        }
+    }
+
+    // 宽高比变了才更新相机
+    const newAspect = w / h;
+    if (camera && Math.abs(camera.aspect - newAspect) > 0.001) {
+        camera.aspect = newAspect;
+        applyFraming();
+    }
+
+    renderer.setSize(w, h);
+
+    /**
+     * composer 尺寸必须重新设，且 setPixelRatio 也要重设一次。
+     * 只调 bloomPass.setSize() 不够 —— EffectComposer 内部有
+     * 两个 renderTarget（read/write），它们的尺寸不会自动跟着变。
+     */
+    if (composer) {
+        composer.setPixelRatio(renderer.getPixelRatio());
+        composer.setSize(w, h);
+    }
+    if (bloomPass) bloomPass.setSize(w, h);
+}
+
 export function onResize() {
     if (!camera) return;
 
@@ -165,9 +208,6 @@ export function onResize() {
      * 尺寸来源优先级：
      *  1. canvas 容器（全屏时它才是真实可视区域）
      *  2. window.innerWidth/innerHeight
-     *
-     * 全屏切换时 window 尺寸和容器尺寸可能不同步，
-     * 只读 window 会导致「全屏后画面跟原来一样」。
      */
     const container = document.getElementById('canvas-container');
     let w = window.innerWidth;
@@ -186,8 +226,19 @@ export function onResize() {
     if (composer) composer.setSize(w, h);
     if (bloomPass) bloomPass.setSize(w, h);
 
-    // 旋转手机后注视点也要跟着调整，否则树会跑到按钮后面
-    if (controls) controls.target.set(0, isPortraitNarrow() ? 4.5 : 2, 0);
+    /**
+     * 注视点只在「竖屏窄屏」时抬高。
+     *
+     * 关键修正：原来无条件执行 controls.target.set(...)，
+     * 全屏切换时窗口尺寸变化也会触发它，
+     * 导致注视点被重置 → 树的构图突然改变（看起来像「变淡/缩小」）。
+     *
+     * 现在只在竖屏时才动 target，横屏/全屏完全不动相机。
+     */
+    if (controls && isPortraitNarrow()) {
+        controls.target.set(0, 4.5, 0);
+        controls.update();
+    }
 }
 
 /**
@@ -197,6 +248,7 @@ export function onResize() {
 function applyFraming() {
     const { fitWidth, fitHeight, minFov, maxFov, z } = CONFIG.camera;
     const aspect = camera.aspect;
+
     // 竖屏手机上底部有一排按钮（约占 32% 高度），取景要额外让出这部分空间，
     // 否则树根和礼物盒会被按钮压住。
     const bottomReserve = isPortraitNarrow() ? 1.42 : 1;
