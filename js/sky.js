@@ -268,11 +268,15 @@ const meteorVertex = /* glsl */ `
         /**
          * 头部大、尾部细。
          *
-         * 让尾部非常小（0.08 倍），配合 40 个点和柔和的 alpha 衰减，
-         * 视觉上连成一条细光带，而不是一串圆点。
+         * 关键修正：之前头部尺寸 = depthSize(2.6~5.0) × isBig(1.5) × bright(1.3)
+         * ≈ 最大 9.75，再乘 uPixelRatio 和 300/z 后变成几十像素，
+         * 拖尾变成一条粗白蛇。
+         *
+         * 现在整体压到原来的 45%，头部最大约 4px，
+         * 尾部 0.08 倍，配合 40 个点连成细光带。
          */
-        float size = mix(0.08, 1.0, pow(aAlpha, 0.55)) * aSize * aBright;
-        gl_PointSize = clamp(size * uPixelRatio * (300.0 / max(1.0, -mv.z)), 1.0, 22.0);
+        float size = mix(0.08, 1.0, pow(aAlpha, 0.55)) * aSize * aBright * 0.45;
+        gl_PointSize = clamp(size * uPixelRatio * (300.0 / max(1.0, -mv.z)), 1.0, 11.0);
     }
 `;
 
@@ -364,8 +368,8 @@ class Meteor {
         const r = Math.random();
         this.depth = r < 0.4 ? 0 : r < 0.75 ? 1 : 2;
         const depthSpeed = [0.7, 1.05, 1.6][this.depth];
-        const depthBright = [0.7, 1.0, 1.3][this.depth];
-        const depthSize = [2.6, 3.6, 5.0][this.depth];
+        const depthBright = [0.45, 0.65, 0.85][this.depth];
+        const depthSize = [2.2, 3.0, 4.0][this.depth];
 
         // 偶发「大型流星」：又亮又长又快
         const isBig = Math.random() < 0.22 + intensity * 0.14;
