@@ -107,15 +107,14 @@ export const CONFIG = {
     /**
      * 画质档位。
      *
-     * 树叶/灯带/星尘/背景星空全部由 GPU 着色器驱动
-     * （ShaderMaterial + InstancedBufferAttributes），
-     * CPU 每帧只更新几个 uniform，所以粒子数可以开到几万而几乎不占主线程。
-     * 真正的瓶颈变成填充率，所以低端档主要降数量。
+     * 所有粒子（树身/螺旋/装饰球/微尘/内部辉光）都由 GPU 着色器驱动，
+     * CPU 每帧只更新几个 uniform，所以粒子数可以开到几万。
+     * 真正的瓶颈是填充率，所以低端档主要降数量。
      */
     quality: {
-        high:   { foliage: 42000, lights: 16000, ornaments: 150, dust: 2400, stars: 3400, meteors: 8, pixelRatio: 2,   bloom: true },
-        medium: { foliage: 24000, lights: 10000, ornaments: 120, dust: 1300, stars: 2200, meteors: 6, pixelRatio: 1.5, bloom: true },
-        low:    { foliage: 12000, lights: 6000,  ornaments: 90,  dust: 750,  stars: 1300, meteors: 4, pixelRatio: 1,   bloom: false },
+        high:   { foliage: 42000, lights: 16000, ornaments: 420, glow: 900,  dust: 3000, stars: 4200, meteors: 10, pixelRatio: 2,   bloom: true },
+        medium: { foliage: 26000, lights: 10000, ornaments: 320, glow: 600,  dust: 1800, stars: 2800, meteors: 7,  pixelRatio: 1.5, bloom: true },
+        low:    { foliage: 14000, lights: 6000,  ornaments: 240, glow: 400,  dust: 1000, stars: 1600, meteors: 5,  pixelRatio: 1,   bloom: false },
     },
 
     particles: {
@@ -275,6 +274,7 @@ export function applyQuality(forcedTier) {
         foliage: q.foliage,
         lights: q.lights,
         ornaments: q.ornaments,
+        glow: q.glow,
         dust: q.dust,
         stars: q.stars,
         meteors: q.meteors,
@@ -306,6 +306,7 @@ export function downgradeQuality() {
         foliage: q.foliage,
         lights: q.lights,
         ornaments: q.ornaments,
+        glow: q.glow,
         dust: q.dust,
         stars: q.stars,
         meteors: q.meteors,
