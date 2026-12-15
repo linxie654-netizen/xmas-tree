@@ -215,91 +215,198 @@ html, body {
 }
 
 /* ============ 控件 ============ */
+
+/* 面板开关：常驻右上角的小箭头 */
+.panel-toggle {
+    position: absolute;
+    top: calc(20px + env(safe-area-inset-top, 0px));
+    right: calc(20px + env(safe-area-inset-right, 0px));
+    z-index: 30;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(212, 175, 55, 0.34);
+    border-radius: 50%;
+    background: rgba(10, 16, 12, 0.6);
+    color: #d8c98f;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    pointer-events: auto;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: all 0.25s ease;
+}
+
+.panel-toggle:hover {
+    background: rgba(212, 175, 55, 0.9);
+    color: #10130a;
+    border-color: transparent;
+}
+
+.panel-toggle.collapsed {
+    opacity: 0.45;
+}
+
+.panel-toggle.collapsed:hover {
+    opacity: 1;
+}
+
 .controls-wrapper {
     position: absolute;
-    top: calc(24px + env(safe-area-inset-top, 0px));
-    right: calc(24px + env(safe-area-inset-right, 0px));
+    top: calc(62px + env(safe-area-inset-top, 0px));
+    right: calc(20px + env(safe-area-inset-right, 0px));
     pointer-events: auto;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 9px;
+    gap: 8px;
     z-index: 20;
-    transition: opacity 0.5s ease;
+    transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s;
+}
+
+/* 收起状态：面板整体淡出并右移，只剩小箭头 */
+body.panel-collapsed .controls-wrapper {
+    opacity: 0;
+    transform: translateX(18px) scale(0.96);
+    visibility: hidden;
+    pointer-events: none;
+}
+
+body.panel-collapsed .hint-text {
+    opacity: 0;
 }
 
 .btn-group {
     display: flex;
-    gap: 9px;
+    gap: 7px;
     align-items: center;
 }
 
+.btn-group.compact {
+    gap: 6px;
+    margin-top: 2px;
+}
+
+/* 面板分组：小标题 + 内容 */
+.panel-section {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+}
+
+.panel-label {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: rgba(212, 175, 55, 0.45);
+    text-transform: uppercase;
+    padding-right: 2px;
+}
+
 .upload-btn {
-    background: rgba(12, 20, 14, 0.62);
-    border: 1px solid rgba(212, 175, 55, 0.38);
+    background: rgba(10, 16, 12, 0.66);
+    border: 1px solid rgba(212, 175, 55, 0.3);
     color: #d8c98f;
-    padding: 9px 16px;
+    padding: 8px 13px;
     cursor: pointer;
     font-size: 12px;
-    letter-spacing: 1px;
-    border-radius: 8px;
+    letter-spacing: 0.5px;
+    border-radius: 9px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 84px;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: all 0.25s ease;
+    gap: 5px;
+    min-width: 66px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition: all 0.22s ease;
     font-family: inherit;
+    white-space: nowrap;
+}
+
+.upload-btn.icon-only {
+    min-width: 34px;
+    width: 34px;
+    padding: 8px 0;
+    font-size: 13px;
+}
+
+.btn-icon {
+    font-size: 12px;
+    line-height: 1;
+    opacity: 0.9;
 }
 
 .upload-btn:hover,
 .upload-btn:focus-visible {
     background: rgba(212, 175, 55, 0.92);
     color: #10130a;
-    box-shadow: 0 0 22px rgba(212, 175, 55, 0.45);
+    border-color: transparent;
+    box-shadow: 0 0 20px rgba(212, 175, 55, 0.4);
+    transform: translateY(-1px);
 }
 
 .upload-btn.active {
     background: linear-gradient(180deg, #ffe9a8, #d4af37);
     color: #10130a;
     border-color: transparent;
-    box-shadow: 0 0 22px rgba(212, 175, 55, 0.5);
+    box-shadow: 0 0 20px rgba(212, 175, 55, 0.45);
 }
 
-.music-meta {
-    display: inline-flex;
+/* 音量行 */
+.volume-row {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
+    gap: 6px;
+    padding: 4px 9px;
     border-radius: 8px;
-    background: rgba(12, 20, 14, 0.5);
-    border: 1px solid rgba(212, 175, 55, 0.2);
+    background: rgba(10, 16, 12, 0.5);
+    border: 1px solid rgba(212, 175, 55, 0.16);
+}
+
+.vol-icon {
+    font-size: 10px;
+    opacity: 0.6;
 }
 
 .music-vol {
-    width: 76px;
+    width: 70px;
     accent-color: #d4af37;
-    height: 16px;
+    height: 14px;
 }
 
-.music-meta em {
+.volume-row em {
     font-style: normal;
-    font-size: 10px;
-    color: rgba(212, 175, 55, 0.72);
-    max-width: 96px;
+    font-size: 9px;
+    color: rgba(212, 175, 55, 0.6);
+    max-width: 88px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .hint-text {
-    color: rgba(212, 175, 55, 0.42);
-    font-size: 10px;
-    letter-spacing: 0.5px;
+    color: rgba(212, 175, 55, 0.34);
+    font-size: 9px;
+    letter-spacing: 0.3px;
     text-align: right;
-    line-height: 1.7;
-    margin: 0;
+    line-height: 1.8;
+    margin: 2px 0 0;
+    max-width: 250px;
+}
+
+.hint-text kbd {
+    display: inline-block;
+    padding: 0 4px;
+    border: 1px solid rgba(212, 175, 55, 0.28);
+    border-radius: 3px;
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 8px;
+    color: rgba(212, 175, 55, 0.62);
 }
 
 input[type='file'] {
@@ -482,14 +589,32 @@ input[type='file'] {
         gap: 5px;
     }
 
-    .btn-group { justify-content: stretch; gap: 6px; }
-    .upload-btn { flex: 1; min-width: 0; padding: 8px 6px; font-size: 11px; min-height: 36px; }
-    .music-meta { flex: none; padding: 3px 6px; }
-    .music-meta em { display: none; }
-    .music-vol { width: 58px; }
-    .hint-text { text-align: center; font-size: 9px; }
+    /* 收起时向下移出屏幕，只留小箭头 */
+    body.panel-collapsed .controls-wrapper {
+        opacity: 0;
+        transform: translateY(24px);
+        visibility: hidden;
+        pointer-events: none;
+    }
 
-    /* 手机竖屏：画面重心上移，别让底部按钮压住树根和礼物盒 */
+    .panel-section { align-items: stretch; gap: 3px; }
+    .panel-label { display: none; }
+    .btn-group { justify-content: stretch; gap: 5px; }
+    .upload-btn { flex: 1; min-width: 0; padding: 8px 6px; font-size: 11px; min-height: 38px; }
+    .upload-btn.icon-only { flex: 0 0 38px; width: 38px; }
+    .volume-row { padding: 3px 7px; }
+    .music-vol { width: 100%; }
+    .volume-row em { display: none; }
+    .hint-text { text-align: center; font-size: 9px; max-width: none; }
+    .hint-text.desktop-only { display: none; }
+
+    .panel-toggle {
+        top: calc(12px + env(safe-area-inset-top, 0px));
+        right: calc(12px + env(safe-area-inset-right, 0px));
+        width: 32px;
+        height: 32px;
+    }
+
     #ui-layer { padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
 
     #webcam-wrapper {
