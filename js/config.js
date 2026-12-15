@@ -216,11 +216,17 @@ export const CONFIG = {
 
     preload: {
         manifest: './images/manifest.json',
-        fallbackImages: [
-            'https://images.unsplash.com/photo-1543589077-47d81606c1bf?q=80&w=600',
-            'https://images.unsplash.com/photo-1576919228236-a097c32a5cd4?q=80&w=600',
-            'https://images.unsplash.com/photo-1512389142860-9c449e58a543?q=80&w=600',
-        ],
+        /**
+         * 占位图策略：默认**不加载任何外部示例照片**。
+         *
+         * 之前这里放了 3 张 Unsplash 风景照，导致用户没上传照片时
+         * 全屏播放的是别人的机场图/风景图 —— 完全不是用户自己的照片。
+         * 现在改成：没有照片就只显示程序化生成的占位雪花图，
+         * 全屏播放会明确提示「先上传照片」。
+         *
+         * 想预置自己的照片：放进 images/ 并创建 manifest.json。
+         */
+        fallbackImages: [],
     },
 };
 
