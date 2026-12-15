@@ -123,7 +123,7 @@ export const CONFIG = {
         leafSize: 0.20,          // 着色器里再乘 620/dist，实际屏幕上是 1.6~4px
         lightSize: 0.30,         // 螺旋灯带略粗，但别糊成棉花
         spiralTurns: 11,         // 金色螺旋绕 11 圈，从树底到树顶
-        spiralTopT: 0.97,        // 螺旋终点（占树高比例），几乎顶到星星
+        spiralTopT: 0.90,        // 螺旋终点（占树高比例），留出树尖到星星的空隙
     },
 
     render: {
