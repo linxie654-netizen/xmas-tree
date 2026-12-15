@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { CONFIG, STATE } from './config.js';
 import { mainGroup, camera, clock } from './scene.js';
 import { createPlaceholderTexture } from './utils.js';
+import { createFrameTexture, frameInnerRect, FRAME_STYLES } from './frames.js';
 
 const photoGroup = new THREE.Group();
 const textureLoader = new THREE.TextureLoader();
@@ -157,7 +158,8 @@ export function addPhotoToScene(texture, name = '', url = '') {
     });
     const photo = new THREE.Mesh(PHOTO_GEO, photoMat);
     photo.scale.set(photoW, photoH, 1);
-    photo.position.z = 0.02;
+    // 照片放在相框前面一点点，保证不被框的透明区挡住
+    photo.position.z = 0.06;
     group.add(photo);
 
     // 4. 衬底
@@ -169,14 +171,29 @@ export function addPhotoToScene(texture, name = '', url = '') {
     backing.position.z = -0.01;
     group.add(backing);
 
-    // 5. 放大时的金框
+    /**
+     * 5. 节日相框（捏合放大时才显示）
+     *
+     * 结构：一个比照片大的平面，贴上 Canvas 画的边框纹理。
+     * 边框纹理中间是透明的，照片从后面透出来 —— 这样照片本身
+     * 不会被拉伸变形，边框也能保持正确的粗细比例。
+     *
+     * 纹理的「内圈」是按 frameInnerRect() 算出来的，applyFrame()
+     * 会把相框平面缩放到让内圈刚好等于照片大小。
+     */
     const frame = new THREE.Mesh(
         PHOTO_GEO,
-        new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.95, toneMapped: false })
+        new THREE.MeshBasicMaterial({
+            transparent: true,
+            depthWrite: false,
+            toneMapped: false,
+            opacity: 1,
+        })
     );
-    frame.scale.set(photoW * 1.09, photoH * 1.09, 1);
-    frame.position.z = -0.03;
+    frame.position.z = 0.05;
     frame.visible = false;
+    // 相框要盖在照片之上（描边压住照片边缘）
+    frame.renderOrder = 2;
     group.add(frame);
 
     group.scale.setScalar(1);
@@ -191,10 +208,14 @@ export function addPhotoToScene(texture, name = '', url = '') {
         shell,
         highlight,
         frame,
+        photo,
         photoMat,
         name,
         url,
         aspect,
+        photoW,
+        photoH,
+        frameStyle: null,     // 当前已应用的相框样式（避免重复生成纹理）
         ringRadius: 1,
         ringAngle: 0,
         ringY: 0,
@@ -271,24 +292,35 @@ export function updatePhotoBubbles(dt, mode) {
         // ---- 目标缩放：捏得越快推得越大 ----
         let want = 1;
         if (isFocused) {
-            // 基础 4.2，最快可到 6.5（有上限，不会飞出屏幕）
-            want = 4.2 + sp * 2.3;
-        } else if (mode === 'SCATTER') {
-            want = 1.4;
-        } else if (mode === 'BURST') {
-            want = 1.2;
+            /**
+             * 放大倍率。有相框时整体更大（相框本身有外圈留白），
+             * 让它成为画面主体，而不是小窗口。
+             */
+            const hasFrame = !!FRAME_STYLES[CONFIG.photos.frames.active]?.main;
+            const base = hasFrame ? 5.4 : 4.2;
+            want = base + sp * 2.2;
+        } else if (mode === 'SCATTER' || mode === 'BURST') {
+            // 散开时照片缩小成小圆点，避免挡住满屏粒子
+            want = 0.75;
         }
 
         b.scale += (want - b.scale) * (1 - Math.exp(-6 * dt));
         // 硬上限，防止极端手势把照片推出屏幕
-        b.scale = Math.min(b.scale, 6.8);
+        b.scale = Math.min(b.scale, 9.5);
         b.group.scale.setScalar(b.scale);
 
-        // ---- 放大时藏泡泡壳、露金框 ----
+        // ---- 放大时藏泡泡壳、露相框 ----
         if (b.shell.visible === isFocused) {
             b.shell.visible = !isFocused;
             b.highlight.visible = !isFocused;
-            b.frame.visible = isFocused;
+        }
+
+        // ---- 相框：放大时套上，缩回时去掉 ----
+        if (isFocused) {
+            applyFrame(b);
+            b.frame.visible = true;
+        } else if (b.frame.visible) {
+            b.frame.visible = false;
         }
 
         // ---- 位置 ----
@@ -297,34 +329,38 @@ export function updatePhotoBubbles(dt, mode) {
              * 放到相机前方居中。
              * 距离随缩放自适应：照片越大，相机越远，避免占满屏幕。
              */
-            const dist = 15 + b.scale * 1.5;
+            const dist = 15 + b.scale * 1.9;
             const target = new THREE.Vector3();
             camera.getWorldDirection(target);
             target.multiplyScalar(dist).add(camera.position);
             b.group.position.copy(mainGroup.worldToLocal(target.clone()));
 
             // 自转：捏得越快转得越快
-            b.spinAngle = (b.spinAngle || 0) + sp * 3.4 * dt;
-            // 绕 Z 轴轻微摆动（照片自身旋转）
-            b.group.rotation.z = Math.sin(b.spinAngle) * 0.14 * (0.3 + sp);
+            b.spinAngle = (b.spinAngle || 0) + sp * 3.0 * dt;
 
             b.group.lookAt(camera.position);
             // lookAt 会覆盖 rotation，所以旋转要在 lookAt 之后叠加
-            b.group.rotateZ(Math.sin(b.spinAngle) * 0.12 * (0.3 + sp));
+            b.group.rotateZ(Math.sin(b.spinAngle) * 0.10 * (0.25 + sp));
 
-            // 颜色变化：捏得越快，色相偏移越明显
+            // 颜色变化：只在无相框时染色（有相框要保持照片本色）
+            const hasFrame = !!FRAME_STYLES[CONFIG.photos.frames.active]?.main;
             if (b.photoMat) {
-                const hueShift = Math.sin(t * (1 + sp * 5)) * sp * 0.5;
-                b.photoMat.color.setHSL(
-                    (0.5 + hueShift * 0.35 + 1) % 1,
-                    sp * 0.55,
-                    0.5 + sp * 0.12
-                );
+                if (hasFrame) {
+                    b.photoMat.color.setRGB(1, 1, 1);
+                } else {
+                    const hueShift = Math.sin(t * (1 + sp * 5)) * sp * 0.5;
+                    b.photoMat.color.setHSL(
+                        (0.5 + hueShift * 0.35 + 1) % 1,
+                        sp * 0.55,
+                        0.5 + sp * 0.12
+                    );
+                }
             }
 
-            // 金框随速度变亮
-            if (b.frame && b.frame.material) {
-                b.frame.material.color.setHSL(0.12, 0.85, 0.6 + sp * 0.3);
+            // 相框随捏合速度微微发光
+            if (b.frame && b.frame.material && b.frame.visible) {
+                const glow = 0.85 + sp * 0.15;
+                b.frame.material.opacity = glow;
             }
         } else if (mode === 'TREE' || mode === 'FOCUS') {
             b.ringAngle += CONFIG.photos.orbitSpeed * dt;
@@ -339,7 +375,92 @@ export function updatePhotoBubbles(dt, mode) {
             // 非放大状态：恢复原色
             if (b.photoMat) b.photoMat.color.setRGB(1, 1, 1);
             b.group.rotation.z = 0;
+        } else {
+            // 散开状态：照片留在原地缩小，跟着星云一起漂
+            b.ringAngle += CONFIG.photos.orbitSpeed * 0.6 * dt;
+            const bob = Math.sin(t * CONFIG.photos.bobSpeed * 0.7 + b.bobPhase) * CONFIG.photos.bobAmplitude * 1.6;
+            b.group.position.set(
+                Math.cos(b.ringAngle) * b.ringRadius * 1.35,
+                b.ringY + bob,
+                Math.sin(b.ringAngle) * b.ringRadius * 1.35
+            );
+            b.group.lookAt(camera.position);
+            if (b.photoMat) b.photoMat.color.setRGB(1, 1, 1);
+            b.group.rotation.z = 0;
         }
+    }
+}
+
+/**
+ * 给气泡套上当前相框样式。
+ * 只在样式变化时重新生成纹理（Canvas 绘制 + 上传 GPU 有成本）。
+ */
+function applyFrame(b) {
+    const styleName = CONFIG.photos.frames.active;
+    const style = FRAME_STYLES[styleName];
+
+    // 无边框：隐藏
+    if (!style || !style.main) {
+        b.frame.visible = false;
+        return;
+    }
+
+    // 已经是对的样式，不用重做
+    if (b.frameStyle === styleName && b.frame.material.map) return;
+
+    const tex = createFrameTexture(styleName, b.aspect);
+    if (!tex) {
+        b.frame.visible = false;
+        return;
+    }
+
+    b.frame.material.map = tex;
+    b.frame.material.needsUpdate = true;
+    b.frameStyle = styleName;
+
+    /**
+     * 尺寸对齐：让相框的内圈刚好套住照片。
+     *
+     * frameInnerRect 返回照片应占纹理的比例，所以：
+     *   相框宽 = 照片宽 / 内圈宽占比
+     *   相框高 = 照片高 / 内圈高占比
+     * 这样内圈边缘正好压在照片四边上。
+     */
+    const inner = frameInnerRect(b.aspect);
+    const innerRatioW = Math.max(0.05, inner.u1 - inner.u0);
+    const innerRatioH = Math.max(0.05, inner.v1 - inner.v0);
+
+    const frameW = b.photoW / innerRatioW;
+    const frameH = b.photoH / innerRatioH;
+
+    b.frame.scale.set(frameW, frameH, 1);
+
+    /**
+     * 照片适配内圈：
+     *
+     * 内圈的实际宽高比 = (frameW * innerRatioW) / (frameH * innerRatioH)
+     * 照片原始比例 = b.aspect
+     *
+     * 两者可能不一致（因为框的内圈是按照片比例算的，理论一致，
+     * 但 canvas 取整会带来微小偏差）。为了绝不拉伸照片，
+     * 这里按 cover 方式微调照片尺寸：取两者中更"满"的那个方向。
+     */
+    const innerAspect = (frameW * innerRatioW) / (frameH * innerRatioH);
+    const photoAspect = b.photoW / b.photoH;
+
+    if (Math.abs(innerAspect - photoAspect) > 0.02) {
+        // 内圈比照片更宽 → 照片按高度撑满，两侧留一点
+        if (innerAspect > photoAspect) {
+            const newH = b.photoH;
+            const newW = newH * innerAspect;
+            b.photo.scale.set(newW, newH, 1);
+        } else {
+            const newW = b.photoW;
+            const newH = newW / innerAspect;
+            b.photo.scale.set(newW, newH, 1);
+        }
+    } else {
+        b.photo.scale.set(b.photoW, b.photoH, 1);
     }
 }
 
