@@ -103,7 +103,32 @@ const vertexShader = /* glsl */ `
         gl_Position = projectionMatrix * mv;
 
         // ---------- 闪烁 ----------
-        float twinkle = 0.62 + 0.38 * sin(uTime * aParams.y + ph);
+        /**
+         * 关键修正：启动瞬间（uTime≈0）必须均匀。
+         *
+         * 原来 twinkle = 0.62 + 0.38*sin(uTime*freq + ph)，
+         * uTime=0 时它完全等于 0.62+0.38*sin(ph)。
+         * 螺旋粒子按 t=sqrt(idx) 分布，相位 ph 也跟着索引走，
+         * 于是「上半段相位集中在某区间」→ 启动瞬间上半亮下半暗，
+         * 要等 uTime 涨起来相位打散才均匀。
+         *
+         * 现在用双频交叉：两个不同频率的 sin 相乘再取平均，
+         * 任意时刻（包括 t=0）都近似均匀分布，不会出现整段偏亮。
+         */
+        /**
+         * 闪烁：双频交叉，保证任意时刻（包括 t=0）分布均匀。
+         *
+         * 原来是 0.62 + 0.38*sin(uTime*freq + ph)，
+         * t=0 时完全等于 0.62+0.38*sin(ph)，而螺旋粒子相位跟索引走，
+         * 导致启动瞬间上半段亮、下半段暗，几秒后才均匀。
+         *
+         * 现在用两个互质频率叠加，基线提到 0.85，
+         * 起伏只有 ±0.15 —— 启动即稳态，不会「先暗后亮」。
+         */
+        float tw1 = sin(uTime * aParams.y + ph);
+        float tw2 = sin(uTime * aParams.y * 1.618 + ph * 2.399);
+        float twinkle = 0.85 + 0.15 * (tw1 * 0.5 + tw2 * 0.5);
+
         float pulse = 0.0;
         if (aKind > 1.5 && aKind < 2.5) {
             pulse = pow(max(0.0, sin(uTime * 1.1 + ph * 2.0)), 8.0) * 0.9;
@@ -149,8 +174,22 @@ const vertexShader = /* glsl */ `
         else if (aKind > 2.5 && aKind < 3.5) sizeMul = 0.7;  // 微尘
         else if (aKind > 3.5) sizeMul = 1.6;                 // 内部辉光
 
+        /**
+         * 尺寸随投影矩阵缩放。
+         *
+         * 关键修正：原来用固定常数 620/(-mv.z)。
+         * 全屏后 camera.aspect 和 fov 都变了（applyFraming 重算），
+         * 但 620 这个常数不变 → 粒子在屏幕上显得更小更淡。
+         *
+         * 现在改用 projectionMatrix[1][1]（= 1/tan(fov/2)）。
+         * 这样无论窗口尺寸、fov、全屏与否，粒子的「视觉大小」
+         * 都跟着画面一起缩放，全屏后不会突然变淡。
+         *
+         * 基准：fov=42° 时 proj[1][1] ≈ 2.60，用它做归一化基准。
+         */
+        float projScale = projectionMatrix[1][1] / 2.60;
         float size = aParams.x * uSize * uPixelRatio * sizeMul * mix(1.0, 2.3, uMorph);
-        gl_PointSize = size * (620.0 / max(1.0, -mv.z));
+        gl_PointSize = size * projScale * (620.0 / max(1.0, -mv.z));
         gl_PointSize = clamp(gl_PointSize, 1.4, 42.0);
 
         // ---------- 透明度 ----------
@@ -167,9 +206,13 @@ const vertexShader = /* glsl */ `
         if (aKind > 3.5) {
             alphaBase = 0.18;                     // 内部辉光：很淡
         } else if (aKind > 1.5 && aKind < 2.5) {
-            alphaBase = mix(0.72, 0.9, uMorph);    // 装饰球
+            alphaBase = mix(0.78, 0.92, uMorph);   // 装饰球
         } else if (aKind > 0.5 && aKind < 1.5) {
-            alphaBase = mix(0.42, 0.88, uMorph);   // 灯带
+            /**
+             * 灯带：明显高于树身（0.34），否则会被绿色淹没。
+             * 0.72 是「能看清金色光带但不糊成白」的平衡点。
+             */
+            alphaBase = mix(0.72, 0.9, uMorph);
         } else if (aKind > 2.5 && aKind < 3.5) {
             alphaBase = mix(0.32, 0.8, uMorph);    // 微尘
         } else {
@@ -453,7 +496,15 @@ function treeSpiral(i, count, out, meta) {
     const H = h();
     const Rt = R();
     const idx = i / Math.max(1, count - 1);
-    const t = Math.sqrt(idx) * CONFIG.particles.spiralTopT;
+
+    /**
+     * 沿高度均匀分布（不是 sqrt）。
+     *
+     * sqrt 分布是为了补偿「半径大→弧长、半径小→弧长短」，
+     * 但它会让底部粒子极少、顶部密集，启动瞬间看起来
+     * 「螺旋堆在树顶」。改成线性 + 轻微上偏，密度从头到尾一致。
+     */
+    const t = (0.12 + 0.88 * idx) * CONFIG.particles.spiralTopT;
 
     const y = t * H - H / 2;
     // 半径严格跟着锥面收窄，下限只给 0.12（很小），避免顶部堆成一坨
