@@ -10,6 +10,7 @@ import { getMusicState, toggleMusic, nextTrack, setVolume, startMusic } from './
 import { bindAutoplayStop } from './gestures.js';
 
 const SEEN_KEY = 'grand-luxury-tree:onboarded';
+const PANEL_KEY = 'grand-luxury-tree:panel-collapsed';
 
 let statusEl = null;
 let debugEl = null;
@@ -57,6 +58,13 @@ export function initUI() {
         if (AUTO.on) toggleAuto(false);
     });
 
+    // 面板收起/展开（按键 U 或点右上角小箭头）
+    const panelToggle = document.getElementById('panel-toggle');
+    if (panelToggle) panelToggle.addEventListener('click', () => togglePanel());
+
+    // 记住上次的面板状态
+    if (readFlag(PANEL_KEY)) setPanelCollapsed(true);
+
     window.addEventListener('keydown', onKeyDown);
 
     // 已看过引导就直接显示开始页（开始页每次都要点，用于解锁音频）
@@ -91,6 +99,50 @@ function hideStartScreen() {
 }
 
 /* ---------------- 摄像头预览显隐（保留原功能） ---------------- */
+
+/* ---------------- 控制面板收起 / 展开 ---------------- */
+
+let panelCollapsed = false;
+
+/**
+ * 收起面板：只留右上角一个小箭头，画面几乎全给树。
+ * 状态存 localStorage，下次打开保持。
+ */
+export function setPanelCollapsed(collapsed) {
+    panelCollapsed = collapsed;
+    document.body.classList.toggle('panel-collapsed', collapsed);
+
+    const toggle = document.getElementById('panel-toggle');
+    if (toggle) {
+        toggle.classList.toggle('collapsed', collapsed);
+        const icon = toggle.querySelector('.panel-toggle-icon');
+        if (icon) icon.textContent = collapsed ? '▴' : '▾';
+        toggle.title = collapsed ? '显示控制面板（U）' : '隐藏控制面板（U）';
+    }
+
+    try {
+        localStorage.setItem(PANEL_KEY, collapsed ? '1' : '0');
+    } catch {
+        /* 隐身模式忽略 */
+    }
+    return collapsed;
+}
+
+export function togglePanel(force) {
+    return setPanelCollapsed(typeof force === 'boolean' ? force : !panelCollapsed);
+}
+
+export function isPanelCollapsed() {
+    return panelCollapsed;
+}
+
+function readFlag(key) {
+    try {
+        return localStorage.getItem(key) === '1';
+    } catch {
+        return false;
+    }
+}
 
 /* ---------------- 首次引导 ---------------- */
 
@@ -140,6 +192,10 @@ function onKeyDown(e) {
     }
 
     switch (e.key.toLowerCase()) {
+        case 'u':
+            // 收起 / 展开控制面板
+            togglePanel();
+            break;
         case 'h':
             document.body.classList.toggle('ui-hidden-all');
             break;
