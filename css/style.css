@@ -726,6 +726,157 @@ input[type='file'] {
     .hint-text.touch-only { display: none; }
 }
 
+/* ============ 标题编辑弹窗 ============ */
+#title-editor {
+    position: absolute;
+    inset: 0;
+    z-index: 190;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(4, 7, 15, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+#title-editor[hidden] { display: none; }
+
+.title-card {
+    width: min(440px, 100%);
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    padding: 26px;
+    border: 1px solid rgba(212, 175, 55, 0.32);
+    border-radius: 14px;
+    background: rgba(8, 14, 22, 0.96);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
+}
+
+.title-card h2 {
+    margin: 0 0 20px;
+    font-family: 'Cinzel', serif;
+    font-size: 17px;
+    font-weight: 400;
+    letter-spacing: 3px;
+    color: #fceea7;
+    text-align: center;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 15px;
+}
+
+.field > span {
+    font-size: 11px;
+    color: rgba(233, 226, 208, 0.62);
+    letter-spacing: 0.5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.field > span em {
+    font-style: normal;
+    color: #d4af37;
+    font-size: 10px;
+    font-family: ui-monospace, Menlo, monospace;
+}
+
+.field input[type='text'] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid rgba(212, 175, 55, 0.28);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.42);
+    color: #f0e8d4;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.2s ease;
+}
+
+.field input[type='text']:focus {
+    border-color: rgba(212, 175, 55, 0.75);
+}
+
+.field input[type='range'] {
+    width: 100%;
+    accent-color: #d4af37;
+    height: 18px;
+}
+
+.color-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.color-row input[type='color'] {
+    width: 48px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid rgba(212, 175, 55, 0.3);
+    border-radius: 7px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.mini-btn {
+    padding: 7px 13px;
+    border: 1px solid rgba(212, 175, 55, 0.32);
+    border-radius: 7px;
+    background: rgba(10, 16, 12, 0.6);
+    color: #d8c98f;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.2s ease;
+}
+
+.mini-btn:hover {
+    background: rgba(212, 175, 55, 0.9);
+    color: #10130a;
+}
+
+.title-preview {
+    margin: 18px 0;
+    padding: 18px 14px;
+    border: 1px dashed rgba(212, 175, 55, 0.22);
+    border-radius: 10px;
+    background: rgba(2, 4, 12, 0.7);
+    text-align: center;
+    min-height: 78px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.preview-label {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: rgba(212, 175, 55, 0.42);
+    text-transform: uppercase;
+}
+
+#title-preview-text {
+    font-family: 'Cinzel', 'PingFang SC', 'Microsoft YaHei', serif;
+    letter-spacing: 3px;
+    line-height: 1.25;
+    word-break: break-word;
+}
+
+.title-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+}
+
 /* ============ 全屏照片播放器 ============ */
 #fs-player {
     position: fixed;
