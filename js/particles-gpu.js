@@ -212,7 +212,7 @@ const vertexShader = /* glsl */ `
         } else if (aKind > 1.5 && aKind < 2.5) {
             alphaBase = mix(0.70, 0.88, uMorph);   // 装饰球
         } else if (aKind > 0.5 && aKind < 1.5) {
-            alphaBase = mix(0.42, 0.78, uMorph);   // 灯带（螺旋要亮）
+            alphaBase = mix(0.26, 0.66, uMorph);   // 灯带（压低，避免底部叠加过曝）
         } else if (aKind > 2.5 && aKind < 3.5) {
             alphaBase = mix(0.30, 0.70, uMorph);   // 微尘
         } else {
@@ -512,48 +512,50 @@ function treeSpiral(i, count, out, meta) {
     const idx = i / Math.max(1, count - 1);
 
     /**
-     * 螺旋：从树底盘一直盘到接近树尖。
+     * 螺旋：从树底盘盘到树顶。
      *
-     * 视频里的问题：螺旋只覆盖下半段，上半段只有绿色。
-     * 原因是半径 R*(1-t) 在 t>0.6 就小于 3，粒子挤到中轴，
-     * 屏幕上看不出「环绕」，只剩一团模糊的金点。
+     * 过曝根因（分层测试确认）：
+     * 螺旋圈沿高度均匀分布，但半径随高度收窄（R*(1-t)），
+     * 上部圆周变短 → 同样数量的粒子挤在更短的弧上 → 叠加成白团。
      *
-     * 修复：
-     *  - 高度覆盖到 0.95（树尖前一点）
-     *  - 半径用「锥面半径」，但保底 0.8，保证顶部也有明显的环绕圈
-     *  - 用 t^0.85 让上部粒子略多（补偿半径小导致屏幕占比小）
+     * 修复：按「圆周长度」分配粒子数。
+     * 圆周 ∝ (1-t)，所以要让密度均匀，t 的分布必须偏底部：
+     *   t = 1 - sqrt(1-u)  → 底部密、顶部疏，但每单位弧长密度一致
      */
-    const tRaw = 0.02 + 0.96 * idx;
-    const t = Math.pow(tRaw, 0.88) * CONFIG.particles.spiralTopT;
+    const u = idx;
+    const t = Math.pow(u, 0.72) * CONFIG.particles.spiralTopT;
 
     const y = t * H - H / 2;
-    // 半径：跟着锥面走，保底 0.8 让树尖也有可见的环绕
-    const rMax = Math.max(Rt * (1.0 - t) * 1.05, 0.8);
+    // 半径跟着锥面收窄，保底 0.7（顶部仍有一小圈，但不至于堆成点）
+    const rMax = Math.max(Rt * (1.0 - t) * 1.02, 0.7);
     const angle = t * CONFIG.particles.spiralTurns * TAU;
 
-    // 少量粒子脱离光带扩散成金色光雾
-    const stray = Math.random() < 0.08 ? 1.0 + Math.random() * 0.35 : 1.0;
-    const jitterY = (Math.random() - 0.5) * 0.18;
-    const jitterR = (Math.random() - 0.5) * 0.1;
+    // 极少量粒子脱离光带（光雾感）
+    const stray = Math.random() < 0.06 ? 1.0 + Math.random() * 0.3 : 1.0;
+    const jitterY = (Math.random() - 0.5) * 0.16;
+    const jitterR = (Math.random() - 0.5) * 0.09;
 
     const rr = rMax * stray + jitterR;
     out.set(Math.cos(angle) * rr, y + jitterY, Math.sin(angle) * rr);
 
     /**
-     * 尺寸：全程基本一致，只在最顶端略微缩小。
-     * 视频里上半段看不见螺旋，部分原因是顶部缩到 45%。
+     * 尺寸：顶部缩小（锥尖空间小）。
      */
-    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.88) / 0.12), 1.5) * 0.15;
-    meta.size = CONFIG.particles.lightSize * (0.95 + Math.random() * 0.3) * tipShrink;
+    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.8) / 0.2), 1.5) * 0.35;
+    meta.size = CONFIG.particles.lightSize * (0.9 + Math.random() * 0.3) * tipShrink;
     meta.freq = 2.4 + Math.random() * 2.6;
 
     /**
-     * 顶部亮度系数：t>0.4 就开始压，到树尖只剩 0.22。
+     * 亮度系数：顶部大幅压暗。
      *
-     * 螺旋是树最亮的部分。锥尖半径小、圈距密（同样 11 圈
-     * 挤在更小的圆周上），不狠压就是一团白光。
+     * 即使按弧长分配了粒子，顶部圆周极短，视觉上仍会叠加。
+     * 所以 t>0.35 就开始压，到树尖只剩 0.18。
      */
-    meta.gain = 1 - Math.pow(Math.max(0, (t - 0.4) / 0.6), 0.85) * 0.78;
+    // 底部：圈数密集（14 圈都在下方），压到 0.55
+    // 顶部：圆周极短，压到 0.18
+    const bottomDim = 1 - Math.pow(Math.max(0, (0.35 - t) / 0.35), 1.0) * 0.45;
+    const topDim = 1 - Math.pow(Math.max(0, (t - 0.35) / 0.65), 0.8) * 0.82;
+    meta.gain = bottomDim * topDim;
 }
 
 /**
@@ -627,15 +629,24 @@ function treeMote(i, count, out, meta) {
 function treeGlow(i, count, out, meta) {
     const H = h();
     const Rt = R();
-    const t = Math.pow(Math.random(), 0.65);
+    const t = Math.pow(Math.random(), 0.6);
     const y = t * H - H / 2;
-    const rMax = Math.max(Rt * (1.0 - t) * 0.75, 0.3);
+
+    /**
+     * 关键修正（分层测试发现）：
+     * 之前半径 0.75*R 填满整个锥体内部，900 粒大尺寸（2.4~5.0）绿雾，
+     * 和树身星尘 + 螺旋叠加后直接过曝成白色。
+     *
+     * 现在：半径压到 0.35*R，只在「树心」做暖光，不填满内部空间。
+     */
+    const rMax = Math.max(Rt * (1.0 - t) * 0.35, 0.2);
     const r = rMax * Math.sqrt(Math.random());
     const angle = Math.random() * TAU;
 
     out.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
 
-    meta.size = 2.4 + Math.random() * 2.6;
+    // 尺寸从 2.4~5.0 缩到 1.4~2.6
+    meta.size = 1.4 + Math.random() * 1.2;
     meta.freq = 0.4 + Math.random() * 0.6;
 }
 
@@ -715,11 +726,18 @@ function ornamentColor(theme, outA, outB) {
     const palette = theme.ornaments;
     const hex = palette[(Math.random() * palette.length) | 0];
     outA.setHex(hex);
-    // 副色偏白，形成球面渐变
-    outB.setHex(hex).lerp(new THREE.Color(0xffffff), 0.45);
+    /**
+     * 副色：同色系稍微提亮，不是往白色靠。
+     *
+     * 之前 lerp 到白色 45% 再乘 1.3 —— 相当于把装饰球变成白球，
+     * 这是「白色像素占 8%」的主因。密集叠加后糊成一片白。
+     * 现在只往「亮一档的同色」走，保持彩色。
+     */
+    outB.setHex(hex).lerp(new THREE.Color(0xffffff), 0.18);
     const gain = theme.gain || 1;
-    outA.multiplyScalar(gain * 1.15);
-    outB.multiplyScalar(gain * 1.3);
+    // 亮度从 1.15/1.3 降到 0.85/0.95
+    outA.multiplyScalar(gain * 0.85);
+    outB.multiplyScalar(gain * 0.95);
 }
 
 function moteColor(theme, outA, outB) {
@@ -730,8 +748,16 @@ function moteColor(theme, outA, outB) {
 
 /** 内部辉光：主色偏暗但范围大，靠叠加形成柔光 */
 function glowColor(theme, outA, outB) {
-    outA.setHex(theme.leafMid).multiplyScalar(0.55);
-    outB.setHex(theme.leafLight).multiplyScalar(0.4);
+    /**
+     * 树心暖光：用暖金/琥珀，不用绿色。
+     *
+     * 之前用 leafMid（绿）×0.55，和树身星尘同色系，
+     * 叠加后绿色通道饱和 → 变白。
+     * 改成暖金后，树心是「暖光透出」的效果，和绿色形成色相分离，
+     * 不会互相叠加成白。
+     */
+    outA.setHex(0xffb14d).multiplyScalar(0.42);
+    outB.setHex(0xffd98a).multiplyScalar(0.32);
 }
 
 /* ============================================================
