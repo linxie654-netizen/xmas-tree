@@ -131,9 +131,11 @@ const vertexShader = /* glsl */ `
             base *= 1.0 + 0.18 * abs(sin(wave * 3.1416));
         }
 
-        // 灯带经过顶部时整体提亮（和星星呼应）
+        // 灯带经过顶部时略微提亮（和星星呼应）
+        // 幅度从 0.5 降到 0.15 —— 螺旋本身已经很亮，
+        // 再叠 50% 会在脉冲瞬间过曝成白色，把树尖糊掉
         if (aKind > 0.5 && aKind < 1.5) {
-            base *= 1.0 + uStarBoost * 0.5;
+            base *= 1.0 + uStarBoost * 0.15;
         }
 
         vColor = base;
@@ -147,20 +149,34 @@ const vertexShader = /* glsl */ `
         else if (aKind > 2.5 && aKind < 3.5) sizeMul = 0.7;  // 微尘
         else if (aKind > 3.5) sizeMul = 1.6;                 // 内部辉光
 
-        /**
-         * 散开时放大粒子 —— 这是「颗粒感足」的关键。
-         * 之前只有 1.6 倍，画面看起来稀薄；视频里是密密麻麻的一片，
-         * 所以散开状态放大到 2.3 倍，并提高 clamp 上限。
-         */
         float size = aParams.x * uSize * uPixelRatio * sizeMul * mix(1.0, 2.3, uMorph);
         gl_PointSize = size * (620.0 / max(1.0, -mv.z));
         gl_PointSize = clamp(gl_PointSize, 1.4, 42.0);
 
         // ---------- 透明度 ----------
-        // 散开时不降低透明度（视频里是密集实心的一片，不能透）
-        float baseAlpha = mix(1.0, 0.95, uMorph) * (0.58 + 0.42 * twinkle);
-        if (aKind > 3.5) baseAlpha *= 0.35;
-        vAlpha = baseAlpha;
+        /**
+         * 加色混合下，粒子越密越亮。
+         * 树状态粒子挤在锥体里，必须降低单颗不透明度，
+         * 否则 5 万多颗叠起来直接白成一片（这就是过曝的根源）。
+         *
+         * 用「按种类区分 + 树状态压暗」的方式：
+         *  - 树状态：星尘 0.34（很低，靠数量堆密度而不是靠亮度）
+         *  - 散开状态：0.85（粒子摊开了，单颗可以亮）
+         */
+        float alphaBase;
+        if (aKind > 3.5) {
+            alphaBase = 0.18;                     // 内部辉光：很淡
+        } else if (aKind > 1.5 && aKind < 2.5) {
+            alphaBase = mix(0.72, 0.9, uMorph);    // 装饰球
+        } else if (aKind > 0.5 && aKind < 1.5) {
+            alphaBase = mix(0.42, 0.88, uMorph);   // 灯带
+        } else if (aKind > 2.5 && aKind < 3.5) {
+            alphaBase = mix(0.32, 0.8, uMorph);    // 微尘
+        } else {
+            alphaBase = mix(0.34, 0.85, uMorph);   // 树身星尘
+        }
+
+        vAlpha = alphaBase * (0.62 + 0.38 * twinkle);
     }
 `;
 
@@ -209,13 +225,20 @@ const fragmentShader = /* glsl */ `
             float cross = max(
                 smoothstep(0.04, 0.0, abs(uv.x)) * smoothstep(0.5, 0.0, abs(uv.y)),
                 smoothstep(0.04, 0.0, abs(uv.y)) * smoothstep(0.5, 0.0, abs(uv.x))
-            ) * 0.45;
-            col = vColor * (0.65 + 1.35 * core);
+            ) * 0.3;
+
+            /**
+             * 核心亮度从 1.35 降到 0.75。
+             * 加色混合下，密集粒子的核心会互相叠加，
+             * 1.35 倍直接冲到 1.0 以上 → 白色过曝。
+             * 0.75 留出余量，密集区域才显示得出颜色。
+             */
+            col = vColor * (0.72 + 0.75 * core);
             alpha = (glow + cross * core) * vAlpha;
         }
 
-        // 闪耀脉冲时额外提亮
-        col += vColor * vShine * 0.8;
+        // 闪耀脉冲时额外提亮（幅度收小，避免脉冲瞬间过曝）
+        col += vColor * vShine * 0.45;
 
         gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     }
@@ -380,7 +403,13 @@ function t01(y, h) {
 const h = () => CONFIG.particles.treeHeight;
 const R = () => CONFIG.particles.treeRadius;
 
-/** 树身星尘：锥体体积内均匀，360° 都有 */
+/**
+ * 树身星尘：锥体体积内均匀，360° 都有。
+ *
+ * 顶部修正：
+ * 锥尖处截面积趋近 0，粒子挤在一起会叠加过曝。
+ * 所以顶部粒子「尺寸缩小 + 数量摊薄」，让视觉密度均匀。
+ */
 function treeFoliage(i, count, out, meta) {
     const H = h();
     const Rt = R();
@@ -400,7 +429,12 @@ function treeFoliage(i, count, out, meta) {
         Math.sin(angle) * r
     );
 
-    meta.size = CONFIG.particles.leafSize * (0.45 + Math.random() * 1.15);
+    /**
+     * 尺寸：顶部缩小。
+     * t > 0.8 之后逐渐缩到 45%，抵消锥尖的叠加过曝。
+     */
+    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.8) / 0.2), 1.4) * 0.55;
+    meta.size = CONFIG.particles.leafSize * (0.45 + Math.random() * 1.15) * tipShrink;
     meta.freq = 0.8 + Math.random() * 2.4;
 }
 
@@ -408,7 +442,12 @@ function treeFoliage(i, count, out, meta) {
  * 金色螺旋：从树底一直盘到树顶星星。
  *
  * 沿「弧长」分布（sqrt 补偿半径变化），保证密度一致不断裂。
- * 顶部收窄到 0.35 半径，正好接上星星下方。
+ *
+ * 关键修正：半径下限不能是固定值。
+ * 之前用 max(R*(1-t), 0.35)，t>0.9 时半径几乎不变，
+ * 粒子全堆在树尖 → 树尖过曝、上半段发白。
+ * 现在改成「跟着锥面等比收窄 + 很小的下限」，
+ * 让螺旋末端自然汇聚到星星正下方，而不是糊成一团。
  */
 function treeSpiral(i, count, out, meta) {
     const H = h();
@@ -417,19 +456,25 @@ function treeSpiral(i, count, out, meta) {
     const t = Math.sqrt(idx) * CONFIG.particles.spiralTopT;
 
     const y = t * H - H / 2;
-    // 顶部半径收窄到 0.35，让光带末端汇聚到星星正下方
-    const rMax = Math.max(Rt * (1.0 - t), 0.35);
+    // 半径严格跟着锥面收窄，下限只给 0.12（很小），避免顶部堆成一坨
+    const rMax = Math.max(Rt * (1.0 - t), 0.12);
     const angle = t * CONFIG.particles.spiralTurns * TAU;
 
-    // 15% 粒子脱离光带扩散成金色光雾
-    const stray = Math.random() < 0.15 ? 1.0 + Math.random() * 0.6 : 1.0;
+    // 12% 粒子脱离光带扩散成金色光雾
+    const stray = Math.random() < 0.12 ? 1.0 + Math.random() * 0.5 : 1.0;
     const jitterY = (Math.random() - 0.5) * 0.3;
-    const jitterR = (Math.random() - 0.5) * 0.18;
+    const jitterR = (Math.random() - 0.5) * 0.16;
 
     const rr = rMax * 1.15 * stray + jitterR;
     out.set(Math.cos(angle) * rr, y + jitterY, Math.sin(angle) * rr);
 
-    meta.size = CONFIG.particles.lightSize * (0.85 + Math.random() * 0.4);
+    /**
+     * 尺寸：顶部粒子缩小。
+     * 树尖空间小，同样大小的粒子挤在一起会叠加过曝，
+     * 所以越靠顶越小，视觉密度才均匀。
+     */
+    const tipShrink = 1 - Math.pow(Math.max(0, (t - 0.75) / 0.25), 1.5) * 0.55;
+    meta.size = CONFIG.particles.lightSize * (0.85 + Math.random() * 0.4) * tipShrink;
     meta.freq = 2.4 + Math.random() * 2.6;
 }
 
@@ -517,32 +562,57 @@ function foliageColor(theme, outA, outB, t) {
     const light = new THREE.Color(theme.leafLight);
     const cool = new THREE.Color(theme.leafCool || theme.leafLight);
 
-    if (t < 0.5) outA.copy(dark).lerp(mid, t * 2);
-    else outA.copy(mid).lerp(light, (t - 0.5) * 2);
+    /**
+     * 颜色沿高度平滑过渡。
+     *
+     * 之前的问题：上半段用 leafLight（0x9dffbb，很亮）做目标色，
+     * 加上粒子密集叠加，直接白掉。现在：
+     *  - 主色区间拉长（0~0.65 都是深绿到主色）
+     *  - 顶部只混到 leafLight 的 45%，保留绿色
+     *  - 顶部再额外压暗（tipDim）
+     */
+    if (t < 0.65) {
+        const k = Math.pow(t / 0.65, 0.9);
+        outA.copy(dark).lerp(mid, k);
+    } else {
+        const k = Math.pow((t - 0.65) / 0.35, 1.8);
+        outA.copy(mid).lerp(light, k * 0.45);
+    }
 
     const r = Math.random();
-    if (r < 0.1) {
-        outA.copy(cool);
-        outB.copy(light);
-    } else if (r < 0.2) {
+    if (r < 0.09) {
+        // 冰蓝点缀（降低比例，避免抢绿色）
+        outA.copy(cool).multiplyScalar(0.85);
+        outB.copy(light).multiplyScalar(0.7);
+    } else if (r < 0.18) {
         const c = theme.confetti[(Math.random() * theme.confetti.length) | 0];
         outA.setHex(c);
-        outB.copy(light);
+        outB.copy(light).multiplyScalar(0.8);
     } else {
-        outB.copy(outA).lerp(light, 0.45);
+        // 普通叶子：主色和「稍亮一点的主色」之间渐变，不是纯亮色
+        outB.copy(outA).lerp(light, 0.3);
     }
 
     const gain = theme.gain || 1;
-    // 背面补偿：底部粒子略微提亮，抵消深色 leafDark 在背光面的暗沉
-    const bottomBoost = 1 + (1 - t) * 0.22;
-    outA.multiplyScalar(gain * bottomBoost * (0.85 + Math.random() * 0.3));
-    outB.multiplyScalar(gain * bottomBoost * (0.85 + Math.random() * 0.3));
+    // 底部略微提亮（抵消深色在背光面的暗沉）
+    const bottomBoost = 1 + (1 - t) * 0.18;
+    /**
+     * 顶部压暗：t > 0.62 之后逐步降到 0.35 倍。
+     *
+     * 锥尖截面积趋近 0，同样的粒子数挤在极小空间里，
+     * 加色混合必然过曝。唯一可靠的办法就是把顶部亮度压下去。
+     */
+    const tipDim = 1 - Math.pow(Math.max(0, (t - 0.62) / 0.38), 1.0) * 0.65;
+
+    outA.multiplyScalar(gain * bottomBoost * tipDim * (0.85 + Math.random() * 0.3));
+    outB.multiplyScalar(gain * bottomBoost * tipDim * (0.85 + Math.random() * 0.3));
 }
 
 function lightColor(theme, outA, outB) {
+    // 螺旋灯带要比树身亮，但别过曝成白色 —— 1.25~1.5 倍是金色的甜点
     const base = new THREE.Color(theme.light);
-    outA.copy(base).multiplyScalar(1.55);
-    outB.copy(base).lerp(new THREE.Color(0xffe9a8), 0.4).multiplyScalar(1.95);
+    outA.copy(base).multiplyScalar(1.25);
+    outB.copy(base).lerp(new THREE.Color(0xffe9a8), 0.35).multiplyScalar(1.5);
 }
 
 /** 装饰球：红/蓝/金/白/粉 五色循环，高饱和 */
