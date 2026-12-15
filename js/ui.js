@@ -8,9 +8,11 @@ import { saveImage } from './capture.js';
 import { isDemoMode } from './demo.js';
 import { getMusicState, toggleMusic, nextTrack, setVolume, startMusic } from './music.js';
 import { bindAutoplayStop } from './gestures.js';
+import { applyTheme, cycleTheme } from './tree.js';
 
 const SEEN_KEY = 'grand-luxury-tree:onboarded';
 const PANEL_KEY = 'grand-luxury-tree:panel-collapsed';
+const THEME_KEY = 'grand-luxury-tree:theme';
 
 let statusEl = null;
 let debugEl = null;
@@ -42,6 +44,9 @@ export function initUI() {
     document.getElementById('auto-btn').addEventListener('click', () => toggleAuto());
     document.getElementById('order-btn').addEventListener('click', toggleOrder);
 
+    // 树色主题
+    buildThemeRow();
+
     // 音乐
     document.getElementById('music-btn').addEventListener('click', onMusicToggle);
     document.getElementById('music-next').addEventListener('click', onMusicNext);
@@ -64,6 +69,14 @@ export function initUI() {
 
     // 记住上次的面板状态
     if (readFlag(PANEL_KEY)) setPanelCollapsed(true);
+
+    // 恢复上次的树色
+    try {
+        const saved = localStorage.getItem(THEME_KEY);
+        if (saved && CONFIG.themes[saved]) selectTheme(saved);
+    } catch {
+        /* 忽略 */
+    }
 
     window.addEventListener('keydown', onKeyDown);
 
@@ -99,6 +112,65 @@ function hideStartScreen() {
 }
 
 /* ---------------- 摄像头预览显隐（保留原功能） ---------------- */
+
+/* ---------------- 树色主题 ---------------- */
+
+/**
+ * 按 CONFIG.themes 生成色块按钮。
+ * 色块本身用主题的 swatch 色，点一下即时换色（只重刷 instanceColor）。
+ */
+function buildThemeRow() {
+    const row = document.getElementById('theme-row');
+    if (!row) return;
+    row.innerHTML = '';
+
+    Object.keys(CONFIG.themes).forEach((name) => {
+        const theme = CONFIG.themes[name];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'theme-swatch';
+        btn.dataset.theme = name;
+        btn.title = theme.label;
+        btn.setAttribute('aria-label', '树色：' + theme.label);
+        btn.style.setProperty('--swatch', theme.swatch);
+        if (name === STATE.theme) btn.classList.add('active');
+
+        btn.addEventListener('click', () => selectTheme(name));
+        row.appendChild(btn);
+    });
+}
+
+/** 选中某个主题并同步高亮。 */
+export function selectTheme(name) {
+    const applied = applyTheme(name);
+    document.querySelectorAll('.theme-swatch').forEach((el) => {
+        el.classList.toggle('active', el.dataset.theme === applied);
+    });
+    const theme = CONFIG.themes[applied];
+    if (theme) setStatus('树色：' + theme.label);
+    try {
+        localStorage.setItem(THEME_KEY, applied);
+    } catch {
+        /* 隐身模式忽略 */
+    }
+    return applied;
+}
+
+/** 循环切下一个树色（按键 C）。 */
+export function nextTheme() {
+    const name = cycleTheme();
+    document.querySelectorAll('.theme-swatch').forEach((el) => {
+        el.classList.toggle('active', el.dataset.theme === name);
+    });
+    const theme = CONFIG.themes[name];
+    if (theme) setStatus('树色：' + theme.label);
+    try {
+        localStorage.setItem(THEME_KEY, name);
+    } catch {
+        /* 忽略 */
+    }
+    return name;
+}
 
 /* ---------------- 控制面板收起 / 展开 ---------------- */
 
@@ -195,6 +267,10 @@ function onKeyDown(e) {
         case 'u':
             // 收起 / 展开控制面板
             togglePanel();
+            break;
+        case 'c':
+            // 循环切换树色
+            nextTheme();
             break;
         case 'h':
             document.body.classList.toggle('ui-hidden-all');
