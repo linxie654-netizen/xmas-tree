@@ -124,8 +124,19 @@ function setupPostProcessing() {
         return;
     }
 
+    /**
+     * Bloom 用半分辨率。
+     *
+     * UnrealBloomPass 内部有 5 级降采样 + 5 级升采样，
+     * 全分辨率下是最大的 GPU 开销（实测占 40% 以上）。
+     * 用半分辨率：泛光本来就是模糊的，视觉上几乎看不出差别，
+     * 但填充量降到 1/4。
+     */
+    const w = Math.max(1, Math.floor(window.innerWidth * 0.5));
+    const h = Math.max(1, Math.floor(window.innerHeight * 0.5));
+
     bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        new THREE.Vector2(w, h),
         CONFIG.bloom.strength,
         CONFIG.bloom.radius,
         CONFIG.bloom.threshold
