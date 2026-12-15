@@ -172,16 +172,19 @@ function animate() {
  */
 function updateRotation(dt) {
     /**
-     * 基础自转 = 0（不自动播放）。
+     * 自动旋转：逆时针（从观众视角看，树面向左转）。
      *
-     * 之前 TREE 状态有 0.22 rad/s 的常驻自转，
-     * 用户会看到「画面自己在转」，像是自动播放。
-     * 现在默认完全静止，只有这些情况才动：
-     *  - 手摆动 → 跟着摆
-     *  - 捏合 → 按捏合速度转（有惯性）
-     *  - 鼠标拖拽 → OrbitControls
+     * 视频里画面完全静止（实测质心 0.478→0.476，几乎不动），
+     * 看起来像「死了」。这里加回缓慢自转。
+     *
+     * 方向说明：
+     *   mainGroup.rotation.y 增大 = 从上方看逆时针
+     *   从观众视角看，树正面会向左移动 → 视觉上是「向左旋转」
+     *   这是圣诞树展示的常规方向
+     *
+     * 速度 0.18 rad/s ≈ 每 35 秒转一圈，慢到不打扰，但画面是活的。
      */
-    const baseSpin = 0;
+    const baseSpin = STATE.mode === 'TREE' ? 0.18 : 0.12;
 
     // 惯性衰减
     spinVelocity *= Math.exp(-CONFIG.gestures.pinchInertia * dt);
@@ -207,7 +210,13 @@ function updateRotation(dt) {
     const autoSpin = STATE.userControllingCamera ? 0 : baseSpin;
     rotateAccum += (autoSpin + spinVelocity) * dt;
 
-    mainGroup.rotation.y = STATE.rotation.y;
+    /**
+     * 关键：mainGroup 的自转 = 手摆动的偏移 + 累加自转。
+     *
+     * 之前的 bug：只赋了 STATE.rotation.y（手摆动量，没手时恒为 0），
+     * rotateAccum 算了却没用上 → 画面完全不动。
+     */
+    mainGroup.rotation.y = rotateAccum + STATE.rotation.y;
     mainGroup.rotation.x = STATE.rotation.x;
 }
 
