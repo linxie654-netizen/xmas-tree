@@ -62,23 +62,28 @@ function createStar() {
     });
     geometry.center();
 
-    // 金白色自发光材质（Basic 保证任何角度都亮，不受灯光影响）
+    /**
+     * 五角星材质。
+     *
+     * 关键：不能用接近纯白（0xfffbe8）—— 加色混合下会和光晕叠加，
+     * 直接过曝成一片白团，星星的尖角完全看不见。
+     * 用饱和金黄，亮度留出余量，形状才清晰。
+     */
     const material = new THREE.MeshBasicMaterial({
-        color: 0xfffbe8,
+        color: 0xffd24a,
         toneMapped: false,
     });
 
     star = new THREE.Mesh(geometry, material);
     star.position.copy(STAR_HOME);
     star.scale.setScalar(1.35);
-    // 星星永远画在最上层，不会被粒子/流星/照片遮挡
     star.renderOrder = 999;
     material.depthTest = false;
     mainGroup.add(star);
 
     const theme = currentTheme();
 
-    // ---- 内层光晕 ----
+    // ---- 内层光晕（压低不透明度，避免盖掉星星本体）----
     starGlow = new THREE.Sprite(
         new THREE.SpriteMaterial({
             map: makeGlowTexture(),
@@ -87,15 +92,15 @@ function createStar() {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             depthTest: false,
-            opacity: 0.95,
+            opacity: 0.55,
         })
     );
-    starGlow.scale.setScalar(17);
+    starGlow.scale.setScalar(15);
     starGlow.position.copy(STAR_HOME);
     starGlow.renderOrder = 998;
     mainGroup.add(starGlow);
 
-    // ---- 外层光环 ----
+    // ---- 外层光环（更淡更大）----
     starHalo = new THREE.Sprite(
         new THREE.SpriteMaterial({
             map: makeGlowTexture(),
@@ -104,10 +109,10 @@ function createStar() {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             depthTest: false,
-            opacity: 0.4,
+            opacity: 0.2,
         })
     );
-    starHalo.scale.setScalar(38);
+    starHalo.scale.setScalar(34);
     starHalo.position.copy(STAR_HOME);
     starHalo.renderOrder = 997;
     mainGroup.add(starHalo);
@@ -239,15 +244,16 @@ export function updateStar(dt, morph = 0) {
     const breathe = 1 + 0.14 * Math.sin(t * 1.8);
     // 散开时略微缩小（避免抢走标题的视觉空间）
     const scaleBase = 1.35 * (1 - morph * 0.22);
-    star.scale.setScalar(scaleBase * breathe * (1 + starBoost * 0.22));
+    star.scale.setScalar(scaleBase * breathe * (1 + starBoost * 0.15));
 
     if (starGlow) {
-        starGlow.scale.setScalar(17 * (1 + 0.12 * Math.sin(t * 1.5)) * (1 + starBoost * 0.3) * (1 - morph * 0.25));
-        starGlow.material.opacity = 0.82 + 0.14 * Math.sin(t * 1.5);
+        starGlow.scale.setScalar(15 * (1 + 0.12 * Math.sin(t * 1.5)) * (1 + starBoost * 0.25) * (1 - morph * 0.25));
+        // 不透明度压低，避免和星星本体叠加过曝
+        starGlow.material.opacity = 0.5 + 0.1 * Math.sin(t * 1.5);
     }
     if (starHalo) {
-        starHalo.scale.setScalar(38 * (1 + 0.16 * Math.sin(t * 0.9 + 1)) * (1 + starBoost * 0.25) * (1 - morph * 0.3));
-        starHalo.material.opacity = (0.32 + 0.14 * Math.sin(t * 0.9 + 1)) * (1 - morph * 0.3);
+        starHalo.scale.setScalar(34 * (1 + 0.16 * Math.sin(t * 0.9 + 1)) * (1 + starBoost * 0.2) * (1 - morph * 0.3));
+        starHalo.material.opacity = (0.18 + 0.08 * Math.sin(t * 0.9 + 1)) * (1 - morph * 0.3);
     }
     if (starOrbit) {
         starOrbit.material.uniforms.uTime.value = t;
