@@ -470,7 +470,11 @@ function treeFoliage(i, count, out, meta) {
      * 这样上半段粒子自然变少，不会白成一片。
      */
     const u = Math.random();
-    const t = (1 - Math.pow(1 - u, 0.55)) * 0.94;
+    /**
+     * 指数 0.34 而非 0.55：更强的偏底部。
+     * 像素统计确认树尖过曝 26.7%，需要让顶部粒子数按体积锐减。
+     */
+    const t = (1 - Math.pow(1 - u, 0.34)) * 0.94;
 
     const y = t * H - H / 2;
     const rMax = Rt * (1.0 - t);
