@@ -110,12 +110,22 @@ export const CONFIG = {
      * 填充率优化后重新标定（粒子 42px→22px、Bloom 半分辨率、
      * 片元去掉十字星芒），所以现在能放更多粒子而更流畅。
      */
+    /**
+     * 画质档位。
+     *
+     * 参考「拾光圣诞」：它只有 4800 颗粒子，形状清晰不过曝。
+     * 我们之前 87,000 颗导致：
+     *  - 树身过曝（白成一片）
+     *  - 花环/爱心 直接糊成白条
+     *  - GPU 负担重
+     *
+     * 现在大幅下调到「少而精」：粒子少 → 每颗可以更亮更大 → 形状锐利。
+     */
     quality: {
-        high:   { foliage: 68000, lights: 14000, ornaments: 200, glow: 320, dust: 4200, stars: 6000, meteors: 140, pixelRatio: 2,    bloom: true },
-        medium: { foliage: 42000, lights: 9000,  ornaments: 150, glow: 240, dust: 2600, stars: 4000, meteors: 90, pixelRatio: 1.75, bloom: true },
-        low:    { foliage: 22000, lights: 5500,  ornaments: 110, glow: 160, dust: 1400, stars: 2400, meteors: 55, pixelRatio: 1.25, bloom: false },
+        high:   { foliage: 14000, lights: 5200, ornaments: 160, glow: 200, dust: 1200, stars: 3600, meteors: 90, pixelRatio: 2,    bloom: true },
+        medium: { foliage: 9000,  lights: 3400, ornaments: 120, glow: 140, dust: 800,  stars: 2400, meteors: 60, pixelRatio: 1.75, bloom: true },
+        low:    { foliage: 5500,  lights: 2000, ornaments: 80,  glow: 100, dust: 500,  stars: 1500, meteors: 35, pixelRatio: 1.25, bloom: false },
     },
-
     particles: {
         // 各层数量由 applyQuality() 在启动时按设备填入
         treeHeight: 24,
@@ -249,6 +259,8 @@ export const CONFIG = {
  */
 export const STATE = {
     mode: 'TREE',
+    /** 形态：0=树 1=星光云 2=花环 3=爱心（参考拾光圣诞） */
+    shape: 0,
     modeVersion: 0,
     focusTarget: null,
     hand: { detected: false, x: 0, y: 0, hands: 0 },
