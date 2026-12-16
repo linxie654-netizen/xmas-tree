@@ -217,7 +217,19 @@ function updateRotation(dt) {
      * 之前的 bug：只赋了 STATE.rotation.y（手摆动量，没手时恒为 0），
      * rotateAccum 算了却没用上 → 画面完全不动。
      */
-    mainGroup.rotation.y = rotateAccum + STATE.rotation.y;
+    /**
+     * 关键：花环/爱心/云形态**不旋转 mainGroup**。
+     *
+     * 它们是面向相机的平面图形（圆环、心形），
+     * 跟着 mainGroup 转就会转到侧面 → 屏幕上看成椭圆/竖条。
+     * 只有树形态才让整个组旋转。
+     */
+    if (STATE.shape === 0) {
+        mainGroup.rotation.y = rotateAccum + STATE.rotation.y;
+    } else {
+        // 非树形态：组保持正对相机，只留轻微摆动
+        mainGroup.rotation.y = STATE.rotation.y * 0.3;
+    }
     mainGroup.rotation.x = STATE.rotation.x;
 }
 
