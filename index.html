@@ -161,6 +161,7 @@
 
             <!-- 其它 -->
             <div class="btn-group compact">
+            <div class="btn-group compact">
                 <button class="upload-btn icon-only" id="save-btn" type="button" title="保存图片">💾</button>
                 <button class="upload-btn icon-only" id="help-btn" type="button" title="玩法说明">?</button>
             </div>
@@ -241,5 +242,13 @@
     </div>
 
     <script type="module" src="js/main.js"></script>
+    <!-- 形态切换栏（参考「拾光圣诞」的 4 形态设计） -->
+    <nav id="shape-dock" aria-label="粒子形态">
+        <button type="button" data-shape="0" class="selected"><span>♧</span>圣诞树</button>
+        <button type="button" data-shape="1"><span>✧</span>星光云</button>
+        <button type="button" data-shape="2"><span>❋</span>圣诞花环</button>
+        <button type="button" data-shape="3"><span>♡</span>爱心</button>
+    </nav>
+
 </body>
 </html>
