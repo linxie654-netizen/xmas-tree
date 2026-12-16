@@ -44,8 +44,7 @@ export function initUI() {
     document.getElementById('mode-focus').addEventListener('click', () => setMode('FOCUS'));
 
     // 自动循环看图
-    document.getElementById('auto-btn').addEventListener('click', () => toggleAuto());
-    document.getElementById('order-btn').addEventListener('click', toggleOrder);
+    // 自动播放已移除（用户要求去掉）
 
     // 场景全屏（圣诞树占满屏幕，照片功能不受影响）
     initSceneFullscreenUI();
