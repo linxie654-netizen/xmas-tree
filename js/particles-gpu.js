@@ -108,9 +108,18 @@ const vertexShader = /* glsl */ `
             pOut *= expand;
         }
 
-        // ---------- 整体自转 ----------
-        float c = cos(uRotate);
-        float s = sin(uRotate);
+        /**
+         * ---------- 整体自转 ----------
+         *
+         * 关键：花环和爱心**不跟随树的旋转**。
+         *
+         * 因为它们是「面向相机的平面图形」，跟着转就会转到侧面
+         * 变成椭圆（实测线上就是这个问题）。
+         * 所以只有树/云形态参与 uRotate，其他形态用 0。
+         */
+        float spinAmount = (uShape < 1.5) ? 1.0 : 0.0;
+        float c = cos(uRotate * spinAmount);
+        float s = sin(uRotate * spinAmount);
         pOut.xz = mat2(c, -s, s, c) * pOut.xz;
 
         // ---------- 漂浮 / 呼吸 ----------
