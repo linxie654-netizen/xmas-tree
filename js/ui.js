@@ -12,6 +12,7 @@ import { toggleHandOverlay, isHandOverlayVisible } from './hand-overlay.js';
 import { applyTheme, cycleTheme } from './tree.js';
 import { initTitle, setTitle, resetTitle, getTitleConfig } from './title.js';
 import { toggleSceneFullscreen, onSceneFullscreenChange } from './scene-fullscreen.js';
+import { bindShapeSink } from './gestures.js';
 import { FRAME_STYLES, frameStyleNames } from './frames.js';
 
 const SEEN_KEY = 'grand-luxury-tree:onboarded';
@@ -199,6 +200,18 @@ function initShapeDock() {
             const shape = Number(btn.dataset.shape);
             setShape(shape);
         });
+    });
+
+    /**
+     * 手势切形态时，只更新按钮高亮，不重复调用 setShape
+     * （gestures.js 已经改了 STATE.shape 和 STATE.mode）。
+     */
+    bindShapeSink((shape) => {
+        const names = ['圣诞树', '星光云', '圣诞花环', '爱心'];
+        dock.querySelectorAll('button[data-shape]').forEach((b) => {
+            b.classList.toggle('selected', Number(b.dataset.shape) === shape);
+        });
+        setStatus('手势切换 → ' + names[shape]);
     });
 }
 
