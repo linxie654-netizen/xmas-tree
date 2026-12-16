@@ -6,11 +6,13 @@
  */
 import * as THREE from 'three';
 import { CONFIG, STATE } from './config.js';
-import { mainGroup, camera, clock } from './scene.js';
+import { mainGroup, camera, clock, renderer } from './scene.js';
 import { createFrameTexture, frameInnerRect, FRAME_STYLES } from './frames.js';
 
 const photoGroup = new THREE.Group();
 const textureLoader = new THREE.TextureLoader();
+/** 各向异性过滤上限（提高照片清晰度） */
+let maxAnisotropy = 4;
 textureLoader.setCrossOrigin('anonymous');
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -51,6 +53,18 @@ let layoutQueued = false;
 
 export function initPhotos() {
     mainGroup.add(photoGroup);
+
+    /**
+     * 读取 GPU 支持的最大各向异性过滤值。
+     * 照片在 3D 空间里倾斜时，各向异性过滤能显著提升清晰度。
+     */
+    try {
+        if (renderer) {
+            maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+        }
+    } catch {
+        /* 拿不到就用默认 4 */
+    }
 }
 
 export function photoCount() {
@@ -113,7 +127,15 @@ function loadPhoto(url, name = '') {
             url,
             (texture) => {
                 texture.colorSpace = THREE.SRGBColorSpace;
-                texture.anisotropy = 4;
+                /**
+                 * 纹理质量（用户反馈「照片不够清晰」）：
+                 *  - anisotropy 拉到硬件上限（默认 4 太模糊）
+                 *  - 开启 mipmap + 三线性过滤
+                 */
+                texture.anisotropy = Math.min(16, maxAnisotropy);
+                texture.minFilter = THREE.LinearMipmapLinearFilter;
+                texture.magFilter = THREE.LinearFilter;
+                texture.generateMipmaps = true;
                 addPhotoToScene(texture, name, url);
                 resolve(true);
             },
@@ -165,21 +187,20 @@ export function addPhotoToScene(texture, name = '', url = '') {
     const photoMat = new THREE.MeshBasicMaterial({
         map: texture,
         side: THREE.DoubleSide,
-        toneMapped: false,
+        /**
+         * 照片过曝根因（用户反馈「照片发白」）：
+         *
+         * toneMapped: false 会让照片跳过 ACES 色调映射，
+         * 但 Bloom 后处理仍然在它之后叠加 → 高光区直接爆掉。
+         *
+         * 改成 toneMapped: true，照片正常走色调映射，
+         * 亮部会被压回显示范围内，颜色恢复正常。
+         */
+        toneMapped: true,
         transparent: false,
         depthWrite: true,
         depthTest: true,
-        /**
-         * 提亮补偿。
-         *
-         * 树身粒子是 AdditiveBlending，渲染在照片之后会叠加上去，
-         * 把照片冲淡成灰白色。Three.js 无法靠 renderOrder 完全避免
-         * （粒子 depthWrite:false，始终最后叠加）。
-         *
-         * 所以把照片本身调亮 1.5 倍，抵消粒子叠加带来的灰雾，
-         * 视觉上恢复原本的颜色。
-         */
-        color: new THREE.Color(1.9, 1.9, 1.9),
+        color: new THREE.Color(1.0, 1.0, 1.0),
     });
     const photo = new THREE.Mesh(PHOTO_GEO, photoMat);
     photo.scale.set(photoW, photoH, 1);
@@ -248,6 +269,7 @@ export function addPhotoToScene(texture, name = '', url = '') {
         highlight,
         frame,
         photo,
+        backing,
         photoMat,
         name,
         url,
@@ -281,14 +303,17 @@ function queueLayout() {
 }
 
 /**
- * 照片排布：贴在圣诞树的锥面上，和金色螺旋在同一个「球体」上。
+ * 照片排布：藏在金色螺旋里，变成一颗颗小球，跟着漩涡一起转。
  *
- * 之前是把照片放在树外面单独一圈（ringRadius + 13），
- * 看起来像「另外开一条」，和螺旋是两套东西。
+ * 用户要求（原话）：
+ *  「照片要藏在旋转漩涡那里变成一颗小球，散开，不要固定在树那里，
+ *    都变成一颗小球，一颗粒子是看不到的，随着旋转」
  *
- * 现在改成：照片直接落在锥面外侧一点点（乘 1.06），
- * 沿高度均匀分布 + 黄金角错开，看起来就是「螺旋旁边挂着照片」，
- * 和树是一体的。
+ * 实现：
+ *  - 照片小球放在「螺旋光带」的半径上（和螺旋同一个锥面）
+ *  - 沿螺旋角度分布 → 视觉上就是「藏在漩涡里的球」
+ *  - 小球尺寸足够小，融入粒子流，不突兀
+ *  - 因为它们挂在 mainGroup 上，所以随树一起旋转
  */
 export function updatePhotoLayout() {
     const n = bubbles.length;
@@ -296,43 +321,39 @@ export function updatePhotoLayout() {
 
     const fullH = CONFIG.particles.treeHeight;
     const treeR = CONFIG.particles.treeRadius;
-    // 照片覆盖树高 12% ~ 88%（和螺旋范围一致，但避开最底部礼物盒和最顶部星星）
-    const tMin = 0.12;
-    const tMax = 0.86;
+    const turns = CONFIG.particles.spiralTurns;
 
     bubbles.forEach((b, i) => {
         /**
-         * 高度分布：用黄金比例错开，避免多张照片挤在同一高度。
-         * 单张照片时放在中上部（视觉重心），多张时铺满。
+         * 高度：沿树高均匀分布，避开最底部礼物区和最顶部星星。
          */
-        let t;
-        if (n === 1) {
-            t = 0.62;
-        } else {
-            // 基础均分 + 黄金角抖动
-            const base = i / (n - 1);
-            t = tMin + (tMax - tMin) * base;
-        }
+        const t = n === 1
+            ? 0.55
+            : 0.14 + (0.72 * i) / (n - 1);
 
         const y = t * fullH - fullH / 2;
+
         /**
-         * 锥面半径（跟着树形收窄）。
-         *
-         * 关键：照片要浮在树的「外侧」，不能陷在粒子里面。
-         * 之前用 1.06 倍，照片被周围粒子包裹 → 看起来发灰发暗。
-         * 现在用 1.45 倍，照片明确在树表面之外，清晰可见。
+         * 半径：**和螺旋完全一致**。
+         * 这样照片小球就嵌在金色光带里，看起来是漩涡的一部分。
          */
-        const coneR = Math.max(treeR * (1.0 - t) * 1.45, 1.2);
+        const r = Math.max(treeR * (1.0 - t) * 1.02, 0.7);
 
-        // 角度：黄金角错开，保证 360° 均匀且不会前后重叠
-        const angle = t * Math.PI * 2 * CONFIG.photos.ringTurns + i * GOLDEN_ANGLE;
+        /**
+         * 角度：也用螺旋公式。
+         * 多加一个偏移，避免所有照片挤在同一圈。
+         */
+        const spiralAngle = t * turns * Math.PI * 2;
+        const angle = spiralAngle + i * 0.35;
 
-        b.ringRadius = coneR;
+        b.ringRadius = r;
         b.ringAngle = angle;
         b.ringY = y;
-        b.tNorm = t;   // 记录高度比例，供缩放用（越靠顶照片越小）
+        b.tNorm = t;
+        // 记录螺旋基准角，供每帧跟随旋转用
+        b.spiralBaseAngle = spiralAngle;
 
-        b.group.position.set(Math.cos(angle) * coneR, y, Math.sin(angle) * coneR);
+        b.group.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
     });
 }
 
@@ -361,33 +382,41 @@ export function updatePhotoBubbles(dt, mode) {
         // 归一化到 0..1（rate 实际范围约 0..1.5）
         const sp = Math.min(1, b.pinchSpeed / 1.2);
 
-        // ---- 目标缩放：捏得越快推得越大 ----
-        let want = 1;
+        /**
+         * ---- 目标缩放 ----
+         *
+         * 用户要求：「照片藏在漩涡里变成一颗小球」「一颗粒子是看不到的」。
+         * 所以非 FOCUS 状态下照片要足够小，融进粒子流里。
+         *
+         *  - 树/散开状态：0.22（小球的直径 ≈ 0.5，比粒子稍大一点，
+         *    看起来是「漩涡里一颗稍亮的球」，不突兀）
+         *  - FOCUS：放大到能看清照片
+         */
+        let want;
         if (isFocused) {
-            /**
-             * 放大倍率。有相框时整体更大（相框本身有外圈留白），
-             * 让它成为画面主体，而不是小窗口。
-             */
             const hasFrame = !!FRAME_STYLES[CONFIG.photos.frames.active]?.main;
-            const base = hasFrame ? 5.4 : 4.2;
-            want = base + sp * 2.2;
-        } else if (mode === 'SCATTER' || mode === 'BURST') {
-            // 散开时照片缩小成小圆点，避免挡住满屏粒子
-            want = 0.75;
+            // 放大倍率：足够大才能看清照片细节
+            const base = hasFrame ? 6.0 : 5.0;
+            want = base + sp * 2.0;
+        } else {
+            // 小状态：藏进漩涡
+            want = 0.22;
         }
 
-        b.scale += (want - b.scale) * (1 - Math.exp(-6 * dt));
-        // 硬上限，防止极端手势把照片推出屏幕
+        b.scale += (want - b.scale) * (1 - Math.exp(-7 * dt));
         b.scale = Math.min(b.scale, 9.5);
         b.group.scale.setScalar(b.scale);
 
-        // ---- 放大时藏泡泡壳、露相框 ----
+        // ---- 小状态：藏起照片，只显示发光小球 ----
+        // ---- FOCUS：显示照片和相框，藏起小球外壳 ----
         if (b.shell.visible === isFocused) {
             b.shell.visible = !isFocused;
             b.highlight.visible = !isFocused;
+            if (b.photo) b.photo.visible = isFocused;
+            if (b.backing) b.backing.visible = isFocused;
         }
 
-        // ---- 相框：放大时套上，缩回时去掉 ----
+        // ---- 相框：只在 FOCUS 时显示 ----
         if (isFocused) {
             applyFrame(b);
             b.frame.visible = true;
@@ -398,8 +427,15 @@ export function updatePhotoBubbles(dt, mode) {
         // ---- 位置 ----
         if (isFocused) {
             /**
-             * 放到相机前方居中。
-             * 距离随缩放自适应：照片越大，相机越远，避免占满屏幕。
+             * 放大后移到相机前方，但**继续旋转**。
+             *
+             * 用户反馈：「照片发出来的时候，为什么就不旋转了呀？」
+             *
+             * 原因：之前用 lookAt(camera.position) 把照片朝向锁死在相机上，
+             * 视觉上完全静止。
+             *
+             * 现在：lookAt 之后额外绕 Z 轴转，转速 = 树的旋转速度 + 捏合速度，
+             * 所以照片会像漩涡一样持续旋转。
              */
             const dist = 15 + b.scale * 1.9;
             const target = new THREE.Vector3();
@@ -407,14 +443,20 @@ export function updatePhotoBubbles(dt, mode) {
             target.multiplyScalar(dist).add(camera.position);
             b.group.position.copy(mainGroup.worldToLocal(target.clone()));
 
-            // 自转：捏得越快转得越快
-            b.spinAngle = (b.spinAngle || 0) + sp * 3.0 * dt;
+            /**
+             * 旋转角速度：
+             *  - 基础 0.6 rad/s（持续慢转，不会看起来是静止的）
+             *  - 加上捏合速度 sp * 3.0
+             */
+            b.spinAngle = (b.spinAngle || 0) + (0.6 + sp * 3.0) * dt;
 
             b.group.lookAt(camera.position);
-            // lookAt 会覆盖 rotation，所以旋转要在 lookAt 之后叠加
-            b.group.rotateZ(Math.sin(b.spinAngle) * 0.10 * (0.25 + sp));
+            /**
+             * lookAt 会覆盖 rotation，所以在它之后叠加 Z 轴旋转。
+             * 用完整的 spinAngle 而不是 sin()，这样是**持续旋转**而不是摆动。
+             */
+            b.group.rotateZ(b.spinAngle);
 
-            // 颜色变化：只在无相框时染色（有相框要保持照片本色）
             const hasFrame = !!FRAME_STYLES[CONFIG.photos.frames.active]?.main;
             if (b.photoMat) {
                 if (hasFrame) {
@@ -433,6 +475,16 @@ export function updatePhotoBubbles(dt, mode) {
             if (b.frame && b.frame.material && b.frame.visible) {
                 const glow = 0.85 + sp * 0.15;
                 b.frame.material.opacity = glow;
+            }
+
+            /**
+             * FOCUS 时压低照片亮度，避免 Bloom 把亮部糊成白。
+             *
+             * 注意：必须用固定值 setRGB，不能 multiplyScalar ——
+             * 每帧累乘会让照片越来越暗。
+             */
+            if (b.photoMat && !hasFrame) {
+                b.photoMat.color.setRGB(0.78, 0.78, 0.78);
             }
         } else if (mode === 'TREE' || mode === 'FOCUS') {
             b.ringAngle += CONFIG.photos.orbitSpeed * dt;
