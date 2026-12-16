@@ -24,10 +24,10 @@ const DOWNLOAD_TIMEOUT = 150000;
 const MODEL_CACHE_NAME = 'xmas-hand-model-v1';
 
 const MODE_LABEL = {
-    TREE: '握拳 · 聚成圣诞树',
-    SCATTER: '张手 · 铺满星尘',
-    BURST: '张手 · 铺满星尘',
-    FOCUS: '捏合 · 看照片',
+    TREE: '✊ 握拳 · 聚成圣诞树',
+    SCATTER: '🖐 张手 · 星光散开',
+    BURST: '🖐 张手 · 星光散开',
+    FOCUS: '🤏 左手捏合 · 看照片',
 };
 
 const ERROR_LIMIT = 30;
@@ -486,12 +486,22 @@ function predictWebcam() {
 /**
  * 用「相对比例」判定手势，抵消远近差异。
  * 导出是为了能喂合成关键点做回归检查。
+ *
+ * 手势规格参考「拾光圣诞」：
+ *  - 左手捏住/松开 → 放大/收回照片
+ *  - 右手伸 1/2/3/4 指 → 圣诞树/星光云/圣诞花环/爱心
+ *  - 双掌拉开/双手合十 → 展开/收回圣诞树
+ *
+ * 关键改进：识别左右手 + 数手指，让「看照片」和「切形态」不冲突。
  */
 export function processGestures(result) {
     const g = CONFIG.gestures;
     const hands = [];
+    const landmarks = result.landmarks || [];
+    const handedness = result.handedness || [];
 
-    for (const lm of result.landmarks || []) {
+    for (let hi = 0; hi < landmarks.length; hi++) {
+        const lm = landmarks[hi];
         const wrist = lm[0];
         const middleMCP = lm[9];
         const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
@@ -503,25 +513,56 @@ export function processGestures(result) {
         const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
 
         /**
-         * 手势判定顺序很重要：捏合必须在握拳之前判断。
+         * 左右手判定。
          *
-         * 捏合时食指伸出、其余手指弯曲，extensionRatio 会被拉到 1.4~1.6 之间，
-         * 正好落在「握拳」的阈值附近。如果先判握拳，捏合永远识别不出来。
-         * 所以先判 pinch（拇指食指贴近 + 食指伸出），再判握拳/张开。
+         * MediaPipe 的 handedness 是「镜像后的标签」：
+         * 摄像头画面通常被镜像显示，所以 label 'Left' 实际是用户的右手。
+         * 这里提供一个开关（CONFIG.gestures.swapHands）方便用户反过来。
          */
-        const thumbIndexPinch = pinchRatio < g.pinchRatio && fingers[0] > g.pointExtension;
-        const pointing =
-            fingers[0] > g.pointExtension &&
-            fingers[1] < 0.95 &&
-            fingers[2] < 0.95 &&
-            fingers[3] < 0.95;
+        let side = 'unknown';
+        if (handedness[hi] && handedness[hi][0]) {
+            const label = handedness[hi][0].categoryName;   // 'Left' | 'Right'
+            const swap = CONFIG.gestures.swapHands === true;
+            /**
+             * MediaPipe 的 handedness 已经是「用户真实左右手」，
+             * 不需要额外反转（之前写反了，导致右手被当成左手）。
+             * swapHands 留给用户手动纠正。
+             */
+            let raw = label === 'Right' ? 'right' : 'left';
+            side = swap ? (raw === 'right' ? 'left' : 'right') : raw;
+        }
+
+        /**
+         * 数伸出几根手指（食指/中指/无名指/小指）。
+         *
+         * 阈值 1.15：指尖到手腕距离 / 掌宽。
+         * 伸直时约 1.5~2.0，弯曲时约 0.7~1.0，1.15 是安全分界。
+         */
+        const EXTENDED = 1.15;
+        let fingerCount = 0;
+        for (let f = 0; f < 4; f++) {
+            if (fingers[f] > EXTENDED) fingerCount++;
+        }
+
+        /**
+         * 捏合：拇指尖与食指尖距离 / 掌宽 < 0.28（拾光圣诞的默认阈值）。
+         * 我们原来用 0.35，稍微放宽一点更好识别。
+         */
+        const pinching = pinchRatio < 0.30;
 
         let gesture = null;
-        if (thumbIndexPinch || pointing) gesture = 'FOCUS';
-        else if (extensionRatio < g.fistExtensionRatio) gesture = 'TREE';
-        else if (extensionRatio > g.openExtensionRatio) gesture = 'SCATTER';
+        if (pinching) gesture = 'PINCH';
+        else if (fingerCount === 0) gesture = 'FIST';
+        else if (fingerCount === 1) gesture = 'ONE';
+        else if (fingerCount === 2) gesture = 'TWO';
+        else if (fingerCount === 3) gesture = 'THREE';
+        else if (fingerCount === 4) gesture = 'FOUR';
+        else if (fingerCount >= 5) gesture = 'OPEN';
 
-        hands.push({ lm, middleMCP, handSize, fingers, extensionRatio, pinchRatio, gesture });
+        hands.push({
+            lm, middleMCP, handSize, fingers, extensionRatio, pinchRatio,
+            gesture, side, fingerCount,
+        });
     }
 
     if (!hands.length) {
@@ -541,9 +582,8 @@ export function processGestures(result) {
 
     // 手的位置驱动旋转：取最靠「活跃」的那只手
     const active =
-        hands.find((h) => h.gesture === 'FOCUS') ||
-        hands.find((h) => h.gesture === 'TREE') ||
-        hands.find((h) => h.gesture === 'SCATTER') ||
+        hands.find((h) => h.gesture === 'PINCH') ||
+        hands.find((h) => h.side === 'right') ||
         hands[0];
 
     STATE.hand.x = -(active.middleMCP.x - 0.5) * 2;
@@ -600,38 +640,86 @@ function resetCandidate() {
  * 优先级：FOCUS > TREE（握拳）> SCATTER（张手）
  * 握拳优先于张手，因为握拳是「收回」动作，要能压过张开。
  */
+/**
+ * 决定目标形态 —— 按「拾光圣诞」的左右手分工设计。
+ *
+ *   左手捏住/松开  → 放大/收回照片（FOCUS）
+ *   右手伸 1/2/3/4 指 → 圣诞树 / 星光云 / 花环 / 爱心
+ *   双手张开/合十   → 展开/收回（散开）
+ *   握拳           → 聚成树
+ *
+ * 左右手分工的好处：两只手的动作互不干扰，
+ * 不会出现「想捏合看照片，却被识别成切形态」。
+ */
 function decideMode(hands) {
-    const pinching = hands.some((h) => h.gesture === 'FOCUS');
-    if (pinching) return 'FOCUS';
+    /**
+     * 1) 左手捏合 → 看照片（最高优先级）
+     *    如果左右手识别不可用（side=unknown），任何手捏合都算。
+     */
+    const pinchHand = hands.find(
+        (h) => h.gesture === 'PINCH' && (h.side === 'left' || h.side === 'unknown')
+    );
+    if (pinchHand) return 'FOCUS';
 
-    const openHands = hands.filter((h) => h.gesture === 'SCATTER').length;
-    const fists = hands.filter((h) => h.gesture === 'TREE').length;
+    /**
+     * 2) 右手伸指 → 切形态
+     *    1 指=树 2 指=云 3 指=花环 4 指=爱心
+     */
+    const right = hands.find((h) => h.side === 'right') || null;
+    if (right && right.fingerCount >= 1 && right.fingerCount <= 4) {
+        // 用 STATE.shape 承载目标形态，由 applyShape 处理
+        return `SHAPE${right.fingerCount}`;
+    }
 
-    // 握拳：任何一只手握拳且没有手张开 → 聚成树
-    if (fists >= 1 && openHands === 0) return 'TREE';
+    /**
+     * 3) 双手张开 → 散开；双手合十/握拳 → 聚树
+     */
+    const openHands = hands.filter((h) => h.gesture === 'OPEN' || h.gesture === 'FOUR').length;
+    const fistHands = hands.filter((h) => h.gesture === 'FIST').length;
 
-    // 张手：一只手或两只手都张开 → 铺满（不再区分 SCATTER / BURST）
-    if (openHands >= 1) return 'SCATTER';
+    if (openHands >= 2) return 'SCATTER';
+    if (fistHands >= 1 && openHands === 0) return 'TREE';
+    if (openHands === 1 && hands.length === 1) return 'SCATTER';
 
-    // 没有明确手势：保持现状
     return STATE.mode;
 }
 
+/** 手势代号 → 形态索引 */
+const SHAPE_BY_GESTURE = { SHAPE1: 0, SHAPE2: 1, SHAPE3: 2, SHAPE4: 3 };
+
 function applyMode(mode) {
+    // 形态切换：SHAPE1..SHAPE4
+    if (typeof mode === 'string' && mode.startsWith('SHAPE')) {
+        const shape = SHAPE_BY_GESTURE[mode];
+        if (shape !== undefined && shape !== STATE.shape) {
+            STATE.shape = shape;
+            STATE.focusTarget = null;
+            setStateMode(shape === 0 ? 'TREE' : 'SCATTER');
+            shapeSink(shape);
+        }
+        return;
+    }
+
     if (mode === STATE.mode) return;
 
     if (mode === 'FOCUS') {
-        // FOCUS 需要一张照片作为目标；没有照片就提示，不要进入空状态
         setMode('FOCUS');
         return;
     }
 
     if (mode === 'TREE' || mode === 'SCATTER' || mode === 'BURST') {
         STATE.focusTarget = null;
+        // 手势切回树/散开时，形态索引同步
+        if (mode === 'TREE') STATE.shape = 0;
         setStateMode(mode);
-        // 手势主动切换形态时，退出自动播放，避免 4 秒后被拽回照片
         if (mode !== 'FOCUS') stopAutoplayForGesture();
     }
+}
+
+/** 由 ui.js 注入：手势切形态时同步底部按钮高亮 */
+let shapeSink = () => {};
+export function bindShapeSink(fn) {
+    shapeSink = fn;
 }
 
 /** 由 ui.js 注入，避免循环依赖 */
@@ -678,7 +766,7 @@ function updatePinchSpin(hand) {
     const now = performance.now();
     const dist = hand.pinchRatio;
 
-    const isPinching = hand.gesture === 'FOCUS';
+    const isPinching = hand.gesture === 'PINCH';
 
     if (!isPinching) {
         // 松手：交给 main.js 的惯性衰减，这里只标记状态
