@@ -146,6 +146,7 @@ function animate() {
         pixelRatio: pr,
         starBoost: starBoostPhase,
         colorCycle,
+        shape: STATE.shape,
     });
 
     // ---------- 其它系统 ----------
