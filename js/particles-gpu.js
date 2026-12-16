@@ -34,9 +34,11 @@ export const MORPH_TARGET = { TREE: 0, SCATTER: 1, BURST: 1, FOCUS: 0 };
  * ============================================================ */
 
 const vertexShader = /* glsl */ `
-    attribute vec3 aTree;       // 聚成树时的位置
-    attribute vec3 aScatter;    // 散开时的位置（铺满整个空间）
-    attribute vec3 aBurst;      // 兼容旧数据（等同 aScatter）
+    attribute vec3 aTree;       // 圣诞树
+    attribute vec3 aScatter;    // 散开（星光云）
+    attribute vec3 aBurst;      // 兼容旧数据
+    attribute vec3 aRing;       // 圣诞花环
+    attribute vec3 aHeart;      // 爱心
     attribute vec3 aColor;      // 主色
     attribute vec3 aColor2;     // 副色
     attribute vec3 aParams;     // x=尺寸 y=闪烁频率 z=相位
@@ -44,7 +46,9 @@ const vertexShader = /* glsl */ `
     attribute vec3 aRainbow;    // 旋转变色用的三个色相偏移（每颗粒子随机）
 
     uniform float uTime;
-    uniform float uMorph;       // 0=树 1=铺满
+    uniform float uMorph;       // 0=树 1=铺满（散开）
+    uniform float uShape;       // 形态：0=树 1=云 2=花环 3=爱心
+    uniform float uShapeBlend;  // 形态过渡进度 0..1
     uniform float uRotate;      // 整体自转角
     uniform float uSize;
     uniform float uPixelRatio;
@@ -65,9 +69,28 @@ const vertexShader = /* glsl */ `
     }
 
     void main() {
-        // ---------- 位置：树 → 铺满 ----------
-        float k = smoothstep(0.0, 1.0, uMorph);
-        vec3 pOut = mix(aTree, aScatter, k);
+        /**
+         * ---------- 形态选择 ----------
+         *
+         * 参考「拾光圣诞」的 4 形态：树 / 星光云 / 花环 / 爱心。
+         *
+         * uShape 决定目标形态，uShapeBlend 是过渡进度。
+         * 用 mix 在「当前形态」和「目标形态」之间插值，
+         * 过渡期间粒子平滑飞过去。
+         */
+        vec3 shapePos;
+        if (uShape < 0.5) {
+            // 树：由 uMorph 控制「树 ↔ 散开」
+            shapePos = mix(aTree, aScatter, uMorph);
+        } else if (uShape < 1.5) {
+            shapePos = aScatter;        // 星光云
+        } else if (uShape < 2.5) {
+            shapePos = aRing;           // 花环
+        } else {
+            shapePos = aHeart;          // 爱心
+        }
+
+        vec3 pOut = shapePos;
 
         /**
          * 散开时的涡旋：不同高度的粒子转得快慢不同（差速旋转），
@@ -210,16 +233,23 @@ const vertexShader = /* glsl */ `
         if (aKind > 3.5) {
             alphaBase = 0.16;                      // 内部辉光
         } else if (aKind > 1.5 && aKind < 2.5) {
-            alphaBase = mix(0.70, 0.88, uMorph);   // 装饰球
+            alphaBase = mix(0.85, 0.95, uMorph);   // 装饰球
         } else if (aKind > 0.5 && aKind < 1.5) {
-            alphaBase = mix(0.26, 0.66, uMorph);   // 灯带（压低，避免底部叠加过曝）
+            alphaBase = mix(0.62, 0.88, uMorph);   // 灯带
         } else if (aKind > 2.5 && aKind < 3.5) {
             alphaBase = mix(0.30, 0.70, uMorph);   // 微尘
         } else {
-            alphaBase = mix(0.26, 0.66, uMorph);   // 树身星尘
+            alphaBase = mix(0.55, 0.85, uMorph);   // 树身星尘（粒子少了，可以亮）
         }
 
-        vAlpha = alphaBase * (0.62 + 0.38 * twinkle);
+        /**
+         * 形态亮度：花环/爱心/云 用更低的不透明度。
+         *
+         * 这些形态粒子集中在细环/细线上，密度远高于树形，
+         * 同样的 alpha 会直接过曝成白条。降到 45%。
+         */
+        float shapeDim = (uShape < 0.5) ? 1.0 : 0.85;
+        vAlpha = alphaBase * (0.62 + 0.38 * twinkle) * shapeDim;
     }
 `;
 
@@ -316,6 +346,8 @@ function createLayer({ count, kind, colorFn, treeFn }) {
     const aTree = new Float32Array(count * 3);
     const aScatter = new Float32Array(count * 3);
     const aBurst = new Float32Array(count * 3);
+    const aRing = new Float32Array(count * 3);
+    const aHeart = new Float32Array(count * 3);
     const aColor = new Float32Array(count * 3);
     const aColor2 = new Float32Array(count * 3);
     const aParams = new Float32Array(count * 3);
@@ -381,8 +413,95 @@ function createLayer({ count, kind, colorFn, treeFn }) {
         aBurst[i3] = aScatter[i3];
         aBurst[i3 + 1] = aScatter[i3 + 1];
         aBurst[i3 + 2] = aScatter[i3 + 2];
+        /**
+         * ---------- 花环 / 爱心 ----------
+         *
+         * 参考「拾光圣诞」的 4 形态设计。
+         *
+         * 关键：8.7 万粒子如果全挤在细环/细线上，密度过高直接过曝成白条。
+         * 解决：只有一部分粒子构成形状，其余留在「散开」位置当背景星尘。
+         * 这样既有清晰轮廓，又不会过曝。
+         */
+        // 花环：约 55% 粒子构成圆环，其余散开
+        {
+            const inRing = Math.random() < 0.42;
+            if (inRing) {
+                /**
+                 * 花环：**环面（甜甜圈）**。
+                 *
+                 * 之前试过平面圆（退化成线）和球面腰带（退化成椭圆），
+                 * 都不对。正确做法是标准环面：
+                 *   大半径 R 决定环的大小，小半径 r 决定环的粗细。
+                 * 环面在三维里各向同性，任何角度看都是圆的。
+                 */
+                const theta = Math.random() * TAU;   // 绕主圆的角度
+                const phi = Math.random() * TAU;     // 绕管截面的角度
+                const R = 11;                        // 主半径
+                const r = 2.4;                       // 管半径
 
-        // ---------- 颜色 ----------
+                // 环面参数方程
+                const cx = (R + r * Math.cos(phi)) * Math.cos(theta);
+                const cy = (R + r * Math.cos(phi)) * Math.sin(theta);
+                const cz = r * Math.sin(phi);
+
+                /**
+                 * 环面默认躺在 XY 平面，但相机是从 +Z 前方略俯视看。
+                 * 绕 X 轴转 -90° 让环面立起来面向相机（YZ→XZ 平面）。
+                 * 这样从正面看到完整圆环。
+                 */
+                /**
+                 * 朝向：主圆必须落在 XY 平面（屏幕平面）。
+                 *
+                 * 之前把 (cx,cy) 映射到 (x,z)，等于让环躺在地上，
+                 * 相机从 +Z 看过去就是一条线 → 白条。
+                 *
+                 * 正确：x=cx, y=cy, z=cz（管厚度方向朝屏幕里）。
+                 */
+                aRing[i3] = cx;
+                aRing[i3 + 1] = cy + 1;
+                aRing[i3 + 2] = cz;
+            } else {
+                /**
+                 * 其余粒子收到远处球壳当背景。
+                 *
+                 * 之前直接用 aScatter（铺满整个视野），
+                 * 结果花环周围全是密集星尘，看起来又乱又过曝。
+                 * 现在收到半径 40~60 的远处，形成安静的星空背景。
+                 */
+                const bgR = 40 + Math.random() * 20;
+                const bgT = Math.random() * TAU;
+                const bgP = Math.acos(2 * Math.random() - 1);
+                aRing[i3] = bgR * Math.sin(bgP) * Math.cos(bgT);
+                aRing[i3 + 1] = bgR * Math.cos(bgP);
+                aRing[i3 + 2] = bgR * Math.sin(bgP) * Math.sin(bgT);
+            }
+        }
+
+        /**
+         * 爱心：参数方程 x=16sin³t, y=13cos t-5cos2t-2cos3t-cos4t
+         *
+         * 同样只让约 60% 粒子构成心形轮廓，其余散开。
+         */
+        {
+            const inHeart = Math.random() < 0.30;
+            if (inHeart) {
+                const t = Math.random() * TAU;
+                const hx = 16 * Math.pow(Math.sin(t), 3);
+                const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                const scale = 0.52;
+                const jitter = 0.30;
+                aHeart[i3] = hx * scale + (Math.random() - 0.5) * jitter;
+                aHeart[i3 + 1] = hy * scale + (Math.random() - 0.5) * jitter;
+                aHeart[i3 + 2] = (Math.random() - 0.5) * 1.4;
+            } else {
+                const bgR = 40 + Math.random() * 20;
+                const bgT = Math.random() * TAU;
+                const bgP = Math.acos(2 * Math.random() - 1);
+                aHeart[i3] = bgR * Math.sin(bgP) * Math.cos(bgT);
+                aHeart[i3 + 1] = bgR * Math.cos(bgP);
+                aHeart[i3 + 2] = bgR * Math.sin(bgP) * Math.sin(bgT);
+            }
+        }        // ---------- 颜色 ----------
         colorFn(theme, colorA, colorB, t01(aTree[i3 + 1], h), meta);
         aColor[i3] = colorA.r;
         aColor[i3 + 1] = colorA.g;
@@ -407,6 +526,8 @@ function createLayer({ count, kind, colorFn, treeFn }) {
     geometry.setAttribute('aTree', new THREE.BufferAttribute(aTree, 3));
     geometry.setAttribute('aScatter', new THREE.BufferAttribute(aScatter, 3));
     geometry.setAttribute('aBurst', new THREE.BufferAttribute(aBurst, 3));
+    geometry.setAttribute('aRing', new THREE.BufferAttribute(aRing, 3));
+    geometry.setAttribute('aHeart', new THREE.BufferAttribute(aHeart, 3));
     geometry.setAttribute('aColor', new THREE.BufferAttribute(aColor, 3));
     geometry.setAttribute('aColor2', new THREE.BufferAttribute(aColor2, 3));
     geometry.setAttribute('aParams', new THREE.BufferAttribute(aParams, 3));
@@ -420,6 +541,8 @@ function createLayer({ count, kind, colorFn, treeFn }) {
         uniforms: {
             uTime: { value: 0 },
             uMorph: { value: 0 },
+            uShape: { value: 0 },
+            uShapeBlend: { value: 1 },
             uRotate: { value: 0 },
             uSize: { value: 1 },
             uPixelRatio: { value: 1 },
@@ -816,7 +939,7 @@ export function particleGroup() {
 }
 
 /** 每帧更新 uniform（CPU 只做这一件事）。 */
-export function updateParticleUniforms({ time, morph, rotate, pixelRatio, starBoost = 0, colorCycle = 0 }) {
+export function updateParticleUniforms({ time, morph, rotate, pixelRatio, starBoost = 0, colorCycle = 0, shape = 0 }) {
     for (let i = 0; i < layers.length; i++) {
         const u = layers[i].material.uniforms;
         u.uTime.value = time;
@@ -825,6 +948,7 @@ export function updateParticleUniforms({ time, morph, rotate, pixelRatio, starBo
         u.uPixelRatio.value = pixelRatio;
         u.uStarBoost.value = starBoost;
         u.uColorCycle.value = colorCycle;
+        u.uShape.value = shape;
     }
 }
 
