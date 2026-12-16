@@ -53,6 +53,9 @@ export function initUI() {
     initCameraPreviewUI();
 
     // 相框选择器
+    // 形态切换栏（4 形态：树/星光云/花环/爱心）
+    initShapeDock();
+
     buildFrameRow();
 
     // 标题编辑
@@ -179,7 +182,56 @@ function updateCamPreviewBtn() {
     camPreviewBtn.classList.toggle('active', !hidden);
 }
 
+/* ---------------- 形态切换栏 ---------------- */
+
+/**
+ * 4 形态切换（参考「拾光圣诞」）：
+ *  0 = 圣诞树   1 = 星光云   2 = 圣诞花环   3 = 爱心
+ *
+ * 实现：改 STATE.shape，着色器按它选 aTree/aScatter/aRing/aHeart 位置。
+ */
+function initShapeDock() {
+    const dock = document.getElementById('shape-dock');
+    if (!dock) return;
+
+    dock.querySelectorAll('button[data-shape]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const shape = Number(btn.dataset.shape);
+            setShape(shape);
+        });
+    });
+}
+
+export function setShape(shape) {
+    const s = Math.max(0, Math.min(3, Number(shape) || 0));
+    STATE.shape = s;
+
+    // 形态 0 = 树，需要退出散开状态；其他形态退出 FOCUS
+    if (s === 0) {
+        STATE.focusTarget = null;
+        setStateMode('TREE');
+    } else {
+        STATE.focusTarget = null;
+        // 用 SCATTER 作为「非树」状态的载体，实际位置由 shape 决定
+        setStateMode('SCATTER');
+    }
+
+    // 更新按钮高亮
+    const dock = document.getElementById('shape-dock');
+    if (dock) {
+        dock.querySelectorAll('button[data-shape]').forEach((btn) => {
+            btn.classList.toggle('selected', Number(btn.dataset.shape) === s);
+        });
+    }
+
+    const names = ['圣诞树', '星光云', '圣诞花环', '爱心'];
+    setStatus('形态：' + names[s]);
+    return s;
+}
+
 /* ---------------- 相框选择 ---------------- */
+
+
 
 const FRAME_KEY = 'grand-luxury-tree:frame';
 
