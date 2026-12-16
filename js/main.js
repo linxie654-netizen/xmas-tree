@@ -24,7 +24,6 @@ import { initDemo, isDemoMode, updateDemo } from './demo.js';
 import { initPerf, tickPerf } from './perf.js';
 import { initSceneFullscreen } from './scene-fullscreen.js';
 import { initTitle } from './title.js';
-import { createAurora, updateAurora, updateAuroraResolution } from './aurora.js';
 
 /* ---- 渲染循环状态（模块级，避免每帧分配） ---- */
 let morph = 0;              // 当前形态值 0=树 1=铺满
@@ -46,11 +45,6 @@ function boot() {
     initScene();
     createTree();
     initSky(mainGroup.parent || mainGroup);   // 星空挂在 scene 上，不随树转
-    // 极光：全屏背景层（无接缝），挂在 scene 上
-    createAurora(mainGroup.parent || mainGroup);
-    window.addEventListener('resize', () =>
-        updateAuroraResolution(window.innerWidth, window.innerHeight)
-    );
     initPhotos();
     initSceneFullscreen();     // 场景全屏（圣诞树占满屏幕）
     initTitle();
@@ -161,7 +155,6 @@ function animate() {
     updateGifts(morph);
     updateGroundGlow(morph);
     updateSky(time, dt, pr, morph);
-    updateAurora(time, morph);
 
     controls.update();
     composer.render();
