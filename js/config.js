@@ -197,10 +197,10 @@ export const CONFIG = {
         pinchRatio: 0.35,
         pointExtension: 1.45,
         minHandSize: 0.02,
-        confirmFrames: 3,
+        confirmFrames: 2,
         /** 左右手标签是否互换（摄像头镜像导致，用户可切换） */
         swapHands: false,
-        detectFps: 20,
+        detectFps: 30,
 
         /**
          * 捏合速度 → 旋转速度（本次的核心交互）。
