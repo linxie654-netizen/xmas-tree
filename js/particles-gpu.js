@@ -37,6 +37,7 @@ const vertexShader = /* glsl */ `
     attribute vec3 aTree;       // 圣诞树
     attribute vec3 aScatter;    // 散开（星光云）
     attribute vec3 aBurst;      // 兼容旧数据
+    attribute vec3 aCloud;      // 星光云
     attribute vec3 aRing;       // 圣诞花环
     attribute vec3 aHeart;      // 爱心
     attribute vec3 aColor;      // 主色
@@ -80,14 +81,17 @@ const vertexShader = /* glsl */ `
          */
         vec3 shapePos;
         if (uShape < 0.5) {
-            // 树：由 uMorph 控制「树 ↔ 散开」
+            // 0 = 圣诞树：由 uMorph 控制「树 ↔ 散开」
             shapePos = mix(aTree, aScatter, uMorph);
         } else if (uShape < 1.5) {
-            shapePos = aScatter;        // 星光云
+            // 1 = 星光云：聚成一团发光的云（和散开不同）
+            shapePos = aCloud;
         } else if (uShape < 2.5) {
-            shapePos = aRing;           // 花环
+            // 2 = 圣诞花环
+            shapePos = aRing;
         } else {
-            shapePos = aHeart;          // 爱心
+            // 3 = 爱心
+            shapePos = aHeart;
         }
 
         vec3 pOut = shapePos;
@@ -355,6 +359,7 @@ function createLayer({ count, kind, colorFn, treeFn }) {
     const aTree = new Float32Array(count * 3);
     const aScatter = new Float32Array(count * 3);
     const aBurst = new Float32Array(count * 3);
+    const aCloud = new Float32Array(count * 3);
     const aRing = new Float32Array(count * 3);
     const aHeart = new Float32Array(count * 3);
     const aColor = new Float32Array(count * 3);
@@ -418,6 +423,45 @@ function createLayer({ count, kind, colorFn, treeFn }) {
             aScatter[i3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
         }
 
+        /**
+         * ---------- 星光云 ----------
+         *
+         * 用户问「星光云和散开有什么区别」——之前没区别，都是 aScatter。
+         *
+         * 现在做成不同的东西：
+         *  - 散开（SCATTER）：粒子铺满整个屏幕，是「满天星」
+         *  - 星光云（CLOUD）：粒子聚成一团有形状的云，中间密、边缘疏，
+         *    像一朵发光的云悬在画面中央
+         *
+         * 实现：球体半径用「高斯分布」而不是均匀分布，
+         * 中心密集、外围稀疏，形成云团的体积感。
+         */
+        {
+            const u1 = Math.random();
+            const u2 = Math.random();
+            const theta = u1 * TAU;
+            const phi = Math.acos(2 * u2 - 1);
+
+            /**
+             * 半径：用三次方偏置让粒子向中心聚集。
+             * Math.random()^0.5 会比线性更靠外，
+             * 这里用 Math.random()^1.6 让更多粒子在中心。
+             */
+            /**
+             * 半径分布：从「过度集中」改成「适度集中」。
+             *
+             * 之前 pow 1.6 让太多粒子挤在中心，中心直接过曝成白团。
+             * 现在用 0.85（略偏外），并拉大最小半径，
+             * 形成「有厚度、有层次」的云，而不是一个亮点。
+             */
+            const rNorm = Math.pow(Math.random(), 0.85);
+            const rad = 6 + rNorm * 14;
+
+            // 云团在垂直方向压扁一点，像真的云
+            aCloud[i3] = rad * Math.sin(phi) * Math.cos(theta) * 1.25;
+            aCloud[i3 + 1] = rad * Math.cos(phi) * 0.75 + 1;
+            aCloud[i3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
+        }
         // aBurst 与 aScatter 相同（已合并两个状态，保留属性只为兼容）
         aBurst[i3] = aScatter[i3];
         aBurst[i3 + 1] = aScatter[i3 + 1];
@@ -535,6 +579,7 @@ function createLayer({ count, kind, colorFn, treeFn }) {
     geometry.setAttribute('aTree', new THREE.BufferAttribute(aTree, 3));
     geometry.setAttribute('aScatter', new THREE.BufferAttribute(aScatter, 3));
     geometry.setAttribute('aBurst', new THREE.BufferAttribute(aBurst, 3));
+    geometry.setAttribute('aCloud', new THREE.BufferAttribute(aCloud, 3));
     geometry.setAttribute('aRing', new THREE.BufferAttribute(aRing, 3));
     geometry.setAttribute('aHeart', new THREE.BufferAttribute(aHeart, 3));
     geometry.setAttribute('aColor', new THREE.BufferAttribute(aColor, 3));
