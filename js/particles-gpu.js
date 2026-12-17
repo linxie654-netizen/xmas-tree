@@ -79,19 +79,27 @@ const vertexShader = /* glsl */ `
          * 用 mix 在「当前形态」和「目标形态」之间插值，
          * 过渡期间粒子平滑飞过去。
          */
+        /**
+         * 形态选择。
+         *
+         * 0 = 圣诞树（uMorph 控制树↔散开过渡）
+         * 1 = 星光云（中心密集的云团）
+         * 2 = 圣诞花环
+         * 3 = 爱心
+         * 4 = 散开（均匀铺满全屏，和星光云不同）
+         */
         vec3 shapePos;
         if (uShape < 0.5) {
-            // 0 = 圣诞树：由 uMorph 控制「树 ↔ 散开」
             shapePos = mix(aTree, aScatter, uMorph);
         } else if (uShape < 1.5) {
-            // 1 = 星光云：聚成一团发光的云（和散开不同）
             shapePos = aCloud;
         } else if (uShape < 2.5) {
-            // 2 = 圣诞花环
             shapePos = aRing;
-        } else {
-            // 3 = 爱心
+        } else if (uShape < 3.5) {
             shapePos = aHeart;
+        } else {
+            // 4 = 散开
+            shapePos = aScatter;
         }
 
         vec3 pOut = shapePos;
@@ -121,7 +129,7 @@ const vertexShader = /* glsl */ `
          * 变成椭圆（实测线上就是这个问题）。
          * 所以只有树/云形态参与 uRotate，其他形态用 0。
          */
-        float spinAmount = (uShape < 1.5) ? 1.0 : 0.0;
+        float spinAmount = (uShape < 1.5 || uShape > 3.5) ? 1.0 : 0.5;
         float c = cos(uRotate * spinAmount);
         float s = sin(uRotate * spinAmount);
         pOut.xz = mat2(c, -s, s, c) * pOut.xz;
