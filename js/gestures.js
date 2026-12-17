@@ -563,17 +563,26 @@ export function processGestures(result) {
          * 摄像头画面通常被镜像显示，所以 label 'Left' 实际是用户的右手。
          * 这里提供一个开关（CONFIG.gestures.swapHands）方便用户反过来。
          */
+        /**
+         * 左右手判定。
+         *
+         * MediaPipe 的 handedness 是相对「摄像头视角」的：
+         * 因为摄像头画面是镜像的，所以它返回的 'Left' 通常对应
+         * 用户的右手，'Right' 对应左手。
+         *
+         * 但不同浏览器/设备行为可能不同，所以提供 swapHands 开关
+         * 让用户在面板里自己纠正。
+         */
         let side = 'unknown';
         if (handedness[hi] && handedness[hi][0]) {
             const label = handedness[hi][0].categoryName;   // 'Left' | 'Right'
             const swap = CONFIG.gestures.swapHands === true;
             /**
-             * MediaPipe 的 handedness 已经是「用户真实左右手」，
-             * 不需要额外反转（之前写反了，导致右手被当成左手）。
-             * swapHands 留给用户手动纠正。
+             * 默认：label 'Left' → 用户左手（MediaPipe 官方文档的说法）
+             * 如果用户发现反了，打开 swapHands 即可互换。
              */
-            let raw = label === 'Right' ? 'right' : 'left';
-            side = swap ? (raw === 'right' ? 'left' : 'right') : raw;
+            const raw = label === 'Left' ? 'left' : 'right';
+            side = swap ? (raw === 'left' ? 'right' : 'left') : raw;
         }
 
         // fingerCount 已在上方用「关节链长度比」算好
@@ -723,52 +732,62 @@ function resetCandidate() {
  * 握拳优先于张手，因为握拳是「收回」动作，要能压过张开。
  */
 /**
- * 决定目标形态。
+ * 决定目标形态 —— 左右手严格分工（用户明确要求）。
  *
- * 用户反馈「右手比一二三四没反应」——根因是硬编码了 side === 'right'，
- * 而摄像头镜像会让 MediaPipe 的左右手标签反过来，永远匹配不上。
+ *   左手：捏合 → 放大照片 / 松开 → 收回
+ *   右手：握拳 → 聚成圣诞树
+ *         五指张开 → 散开（星光铺满）
+ *         伸 1 指 → 圣诞树
+ *         伸 2 指 → 星光云
+ *         伸 3 指 → 圣诞花环
+ *         伸 4 指 → 爱心
  *
- * 改成「不依赖左右手」：
- *  - 任何一只手捏合 → 看照片
- *  - 单手伸 1~4 指 → 切形态
- *  - 双手张开 → 散开
- *  - 握拳 → 聚成树
+ * 兼容策略：如果 MediaPipe 没给出左右手标签（side='unknown'），
+ * 就退化成「任意手」，保证功能不失效。
  */
 function decideMode(hands) {
-    // 1) 捏合 → 看照片（最高优先级）
-    const pinchHand = hands.find((h) => h.gesture === 'PINCH');
-    if (pinchHand) return 'FOCUS';
+    // ---------- 分离左右手 ----------
+    const leftHands = hands.filter((h) => h.side === 'left');
+    const rightHands = hands.filter((h) => h.side === 'right');
+    const unknownHands = hands.filter((h) => h.side === 'unknown');
 
     /**
-     * 2) 单手伸 1~4 指 → 切形态
-     *
-     * 只在单手入画时触发，避免两手都伸指时打架。
-     * 排除「完全张开」（extensionRatio 很高）——那个归 SCATTER。
+     * 左右手都识别不到时，退化为「任意手」模式：
+     * 捏合优先，其次按手指数量。
      */
-    if (hands.length === 1) {
-        const h = hands[0];
-        /**
-         * 只用 fingerCount 判断，不用 extensionRatio。
-         *
-         * 之前用 extensionRatio < openExtensionRatio(1.75) 做额外限制，
-         * 但伸 3 指时 ext 正好是 1.75，被挡掉了；伸 4 指 ext=2.17 也被挡。
-         * 结果只有 1~2 指能用。
-         *
-         * 现在：1~4 指直接切形态。4 指全伸时如果用户是想「散开」，
-         * 那也会切到爱心——但爱心本身就是好看的效果，不算误判。
-         */
-        if (h.fingerCount >= 1 && h.fingerCount <= 4) {
-            return `SHAPE${h.fingerCount}`;
+    if (!leftHands.length && !rightHands.length && unknownHands.length) {
+        const pinch = unknownHands.find((h) => h.gesture === 'PINCH');
+        if (pinch) return 'FOCUS';
+        if (unknownHands.length === 1) {
+            const h = unknownHands[0];
+            if (h.fingerCount >= 1 && h.fingerCount <= 4) return `SHAPE${h.fingerCount}`;
+            if (h.fingerCount >= 5) return 'SCATTER';
+            if (h.fingerCount === 0) return 'TREE';
         }
+        return STATE.mode;
     }
 
-    // 3) 双手张开 → 散开；握拳 → 聚树
-    const openHands = hands.filter((h) => h.extensionRatio > CONFIG.gestures.openExtensionRatio).length;
-    const fistHands = hands.filter((h) => h.fingerCount === 0).length;
+    // ---------- 1) 左手：只管捏合看照片 ----------
+    const leftPinch = leftHands.find((h) => h.gesture === 'PINCH');
+    if (leftPinch) return 'FOCUS';
 
-    if (openHands >= 2) return 'SCATTER';
-    if (fistHands >= 1 && openHands === 0) return 'TREE';
-    if (openHands === 1 && hands.length === 1) return 'SCATTER';
+    // ---------- 2) 右手：管所有形态 ----------
+    const right = rightHands[0] || null;
+    if (right) {
+        const fc = right.fingerCount;
+
+        // 捏合也算看照片（右手捏合也支持，更宽容）
+        if (right.gesture === 'PINCH') return 'FOCUS';
+
+        // 握拳 → 聚成圣诞树
+        if (fc === 0) return 'TREE';
+
+        // 五指张开 → 散开
+        if (fc >= 5) return 'SCATTER';
+
+        // 伸 1~4 指 → 切图形
+        if (fc >= 1 && fc <= 4) return `SHAPE${fc}`;
+    }
 
     return STATE.mode;
 }
