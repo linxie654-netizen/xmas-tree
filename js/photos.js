@@ -427,15 +427,11 @@ export function updatePhotoBubbles(dt, mode) {
         // ---- 位置 ----
         if (isFocused) {
             /**
-             * 放大后移到相机前方，但**继续旋转**。
+             * 放大后移到相机前方，**保持正立不旋转**。
              *
-             * 用户反馈：「照片发出来的时候，为什么就不旋转了呀？」
-             *
-             * 原因：之前用 lookAt(camera.position) 把照片朝向锁死在相机上，
-             * 视觉上完全静止。
-             *
-             * 现在：lookAt 之后额外绕 Z 轴转，转速 = 树的旋转速度 + 捏合速度，
-             * 所以照片会像漩涡一样持续旋转。
+             * 用户反馈：「照片不要旋转」。
+             * 之前加了 rotateZ(spinAngle) 让它转，看起来是歪的、看不清。
+             * 现在只用 lookAt 让照片正对相机，不做任何额外旋转。
              */
             const dist = 15 + b.scale * 1.9;
             const target = new THREE.Vector3();
@@ -443,19 +439,8 @@ export function updatePhotoBubbles(dt, mode) {
             target.multiplyScalar(dist).add(camera.position);
             b.group.position.copy(mainGroup.worldToLocal(target.clone()));
 
-            /**
-             * 旋转角速度：
-             *  - 基础 0.6 rad/s（持续慢转，不会看起来是静止的）
-             *  - 加上捏合速度 sp * 3.0
-             */
-            b.spinAngle = (b.spinAngle || 0) + (0.6 + sp * 3.0) * dt;
-
+            // 正对相机，不旋转
             b.group.lookAt(camera.position);
-            /**
-             * lookAt 会覆盖 rotation，所以在它之后叠加 Z 轴旋转。
-             * 用完整的 spinAngle 而不是 sin()，这样是**持续旋转**而不是摆动。
-             */
-            b.group.rotateZ(b.spinAngle);
 
             const hasFrame = !!FRAME_STYLES[CONFIG.photos.frames.active]?.main;
             if (b.photoMat) {
