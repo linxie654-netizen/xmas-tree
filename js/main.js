@@ -103,7 +103,25 @@ function animate() {
     updateDemo(dt, pickRandomPhoto);
 
     // ---------- 形态平滑逼近（帧率无关） ----------
-    const targetMorph = MORPH_TARGET[STATE.mode] ?? 0;
+    /**
+     * 形态值。
+     *
+     * 关键修正（用户反馈「捏合放照片，圣诞树缩回去了」）：
+     * 之前 MORPH_TARGET.FOCUS = 0，所以一进 FOCUS 粒子就聚回成树。
+     *
+     * 现在 FOCUS 状态下**保持进入前的形态**：
+     * 如果是散开状态看的照片，背景就一直是散开的。
+     */
+    let targetMorph;
+    if (STATE.mode === 'FOCUS') {
+        // 照片放大时，背景保持「散开」不变（照片本来就是从散开态点开的）
+        targetMorph = 1;
+    } else if (STATE.shape !== 0) {
+        // 花环/爱心/云 形态：背景散开
+        targetMorph = 1;
+    } else {
+        targetMorph = MORPH_TARGET[STATE.mode] ?? 0;
+    }
     morph += (targetMorph - morph) * (1 - Math.exp(-3.4 * dt));
 
     // ---------- 旋转 ----------
