@@ -633,16 +633,39 @@ export function processGestures(result) {
         const thumbRatio = thumbStraight > 1e-5 ? thumbChain / thumbStraight : 9;
 
         /**
-         * 捏合 = 拇指食指贴近 + 拇指是「伸出去的」。
+         * 捏合判定。
          *
-         * 实测标定（MediaPipe 典型数据）：
-         *  - 捏合：pinchRatio 0.03，thumbReach 1.01，thumbRatio 1.11
-         *  - 握拳：pinchRatio 0.24，thumbReach 0.85，thumbRatio 1.35
+         * 实测标定：
+         *  - 真捏合：pinchRatio 0.03，thumbReach 1.01，fourFingerCount 0
+         *  - 握拳：  pinchRatio 0.24，thumbReach 0.59，fourFingerCount 0
          *
-         * 所以用 thumbReach > 0.95 或 thumbRatio < 1.22 来排除握拳。
+         * 两者 thumbReach 差异明显（1.01 vs 0.59），
+         * 但握拳时拇指也可能伸到 0.85。
+         *
+         * 更可靠的判据：**食指必须离开掌心**。
+         * 握拳时食指收进掌心（指尖贴近手腕），
+         * 捏合时食指虽然弯曲但指尖是抬起来的。
          */
-        const thumbExtended = thumbReach > 0.95 || thumbRatio < 1.22;
-        const pinching = pinchRatio < 0.32 && thumbExtended;
+        const indexTipDist = Math.hypot(lm[8].x - wrist.x, lm[8].y - wrist.y) / handSize;
+        const indexLifted = indexTipDist > 0.95;   // 食指离开掌心
+        const thumbOut = thumbReach > 0.75;        // 拇指伸出去
+
+        const pinching = pinchRatio < 0.30 && indexLifted && thumbOut;
+
+        /**
+         * 拇指「横向张开」程度 —— 用来区分「五指张开」和「伸 4 指」。
+         *
+         * 用户要求：
+         *  - 五指张开 → 散开
+         *  - 伸 4 指   → 爱心
+         *
+         * 这两者的区别只在拇指：
+         *  - 五指张开：拇指明显向外侧张开（远离食指根部）
+         *  - 伸 4 指：拇指收在食指旁边
+         *
+         * 判据：拇指尖(4) 到食指根部(5) 的距离 / 掌宽
+         */
+        const thumbSpread = dist2(4, 5) / handSize;
 
         let gesture = null;
         if (pinching) gesture = 'PINCH';
@@ -655,7 +678,7 @@ export function processGestures(result) {
 
         hands.push({
             lm, middleMCP, handSize, fingers, extensionRatio, pinchRatio,
-            gesture, side, fingerCount, fourFingerCount,
+            gesture, side, fingerCount, fourFingerCount, thumbSpread, thumbReach,
         });
     }
 
@@ -706,8 +729,8 @@ export function processGestures(result) {
         return `${sideTxt}${h.fingerCount}指[${h.gesture}]`;
     });
     setDebug(
-        `${dbgParts.join(' ')} · ext ${active.extensionRatio.toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · ` +
-        `f ${active.fingers.map((n) => n.toFixed(2)).join('/')} · shape ${STATE.shape} · spin ${STATE.spin.velocity.toFixed(2)}`
+        `${dbgParts.join(' ')} · 拇张${(active.thumbSpread ?? 0).toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · ` +
+        `f ${active.fingers.map((n) => n.toFixed(2)).join('/')} · shape ${STATE.shape}`
     );
 
     /**
@@ -748,21 +771,49 @@ function updateHandBadge(hands, active) {
     }
 
     const h = active || hands[0];
-    const icons = { 0: '✊', 1: '☝', 2: '✌', 3: '🤟', 4: '🖖' };
-    let icon = icons[h.fingerCount] ?? '🖐';
-    let label = `${h.fingerCount}指`;
+
+    /**
+     * 显示逻辑要和判定逻辑一致：
+     *  - 捏合 → 🤏 捏合
+     *  - 五指大张（四指全伸 + 拇指横向张开）→ 🖐 5指
+     *  - 其余按「不含拇指的四指计数」显示，
+     *    因为用户比 4 指时拇指也伸着，但用户认为那是 4 指
+     */
+    let icon = '🖐';
+    let label = '';
+    let canSwitch = false;
 
     if (h.gesture === 'PINCH') {
         icon = '🤏';
         label = '捏合';
-    } else if (h.fingerCount >= 5) {
-        icon = '🖐';
-        label = '5指';
+    } else if (h.fourFingerCount === 0) {
+        /**
+         * 四指全收 → 握拳。
+         * 用 fourFingerCount 而不是 fingerCount，
+         * 因为握拳时拇指可能被判成「半伸」。
+         */
+        icon = '✊';
+        label = '0指 握拳';
+    } else {
+        const fc = h.fourFingerCount;
+        // 和 decideMode 用同一套判定
+        const isScatter = fc === 4 && (h.thumbReach ?? 0) > 0.80;
+
+        if (isScatter) {
+            icon = '🖐';
+            label = '5指 散开';
+        } else if (fc >= 1) {
+            const icons = { 1: '☝', 2: '✌', 3: '🤟', 4: '🖖' };
+            icon = icons[fc] ?? '🖐';
+            label = `${fc}指`;
+            canSwitch = true;
+        } else {
+            icon = '🖐';
+            label = '张开';
+        }
     }
 
     el.textContent = `${icon} ${label}`;
-    // 1~4 指可以切形态 → 高亮
-    const canSwitch = h.fingerCount >= 1 && h.fingerCount <= 4 && h.gesture !== 'PINCH';
     el.className = canSwitch ? 'active' : '';
 }
 
@@ -783,71 +834,69 @@ function resetCandidate() {
  * 握拳优先于张手，因为握拳是「收回」动作，要能压过张开。
  */
 /**
- * 决定目标形态 —— 左右手分工（用户明确要求）。
+ * 决定目标形态 —— 简化版（用户反馈左手捏合总卡 bug，去掉左右手分工）。
  *
- *   左手：捏合 → 放大照片
- *   右手：握拳 → 聚成圣诞树
- *         五指张开 → 散开（星光铺满）
- *         伸 1 指 → 圣诞树
- *         伸 2 指 → 星光云
- *         伸 3 指 → 圣诞花环
- *         伸 4 指 → 爱心
+ * 手势表：
+ *   捏合（任意手）      → 放大看照片
+ *   握拳                → 聚成圣诞树
+ *   五指张开            → 散开（星光铺满）
+ *   伸 1 指             → 圣诞树
+ *   伸 2 指             → 星光云
+ *   伸 3 指             → 圣诞花环
+ *   伸 4 指             → 爱心
  *
- * 手指计数说明（关键）：
- *  - fingerCount 含拇指（五指张开 = 5）
- *  - fourFingerCount 不含拇指（伸 1~4 指时用这个，
- *    因为比「3 指」时拇指通常也张开，不该算进去）
+ * 关键：不再区分左右手，避免 MediaPipe 左右手标签不稳定导致的 bug。
  */
 function decideMode(hands) {
-    // ---------- 分离左右手 ----------
-    const leftHands = hands.filter((h) => h.side === 'left');
-    const rightHands = hands.filter((h) => h.side === 'right');
-    const unknownHands = hands.filter((h) => h.side === 'unknown');
+    if (!hands.length) return STATE.mode;
 
-    /** 左右手都识别不到：退化为「任意手」模式 */
-    if (!leftHands.length && !rightHands.length && unknownHands.length) {
-        const pinch = unknownHands.find((h) => h.gesture === 'PINCH');
-        if (pinch) return 'FOCUS';
-        if (unknownHands.length === 1) {
-            const h = unknownHands[0];
-            if (h.fingerCount >= 5) return 'SCATTER';
-            if (h.fourFingerCount >= 1 && h.fourFingerCount <= 4) return `SHAPE${h.fourFingerCount}`;
-            if (h.fingerCount === 0) return 'TREE';
-        }
-        return STATE.mode;
-    }
+    /**
+     * 1) 捏合 → 看照片（任意手，最高优先级）
+     */
+    const pinchHand = hands.find((h) => h.gesture === 'PINCH');
+    if (pinchHand) return 'FOCUS';
 
-    // ---------- 1) 左手：只管捏合看照片 ----------
-    const leftPinch = leftHands.find((h) => h.gesture === 'PINCH');
-    if (leftPinch) return 'FOCUS';
+    /**
+     * 双手都入画时，只取「手指最多」的那只手来判断，
+     * 避免两只手互相干扰。
+     */
+    const h = hands.reduce((best, cur) =>
+        cur.fingerCount > best.fingerCount ? cur : best, hands[0]);
 
-    // ---------- 2) 右手：管所有形态 ----------
-    const right = rightHands[0] || null;
-    if (right) {
-        // 捏合也算看照片（右手捏合也支持，更宽容）
-        if (right.gesture === 'PINCH') return 'FOCUS';
+    /**
+     * 2) 握拳 → 聚成圣诞树
+     */
+    if (h.fingerCount === 0) return 'TREE';
 
-        /**
-         * 五指张开 → 散开。
-         *
-         * 用 fingerCount（含拇指）>= 5 判断。
-         * 之前只数四指，五指张开被数成 4 → 误判成爱心。
-         */
-        if (right.fingerCount >= 5) return 'SCATTER';
+    /**
+     * 3) 五指张开 → 散开
+     *
+     * 实测标定（三组数据）：
+     *   拇指大幅外张：thumbSpread 1.54，thumbReach 2.03
+     *   自然五指张开：thumbSpread 0.47，thumbReach 1.04
+     *   拇指收拢：    thumbSpread 0.46，thumbReach 0.59
+     *
+     * 结论：thumbSpread 无法区分「自然张开」和「收拢」（0.47 vs 0.46），
+     * 但 **thumbReach 差异明显**（1.04 vs 0.59）。
+     *
+     * 所以用 thumbReach 判断拇指是否「伸出去」：
+     *  - 五指张开：拇指伸出 → thumbReach > 0.80
+     *  - 伸 4 指（拇指收）：thumbReach ≈ 0.59
+     */
+    const allFourOpen = h.fourFingerCount === 4;
+    const THUMB_REACH_THRESHOLD = 0.80;
+    const thumbOut = h.thumbReach > THUMB_REACH_THRESHOLD;
 
-        // 握拳 → 聚成圣诞树
-        if (right.fingerCount === 0) return 'TREE';
+    if (allFourOpen && thumbOut) return 'SCATTER';
 
-        /**
-         * 伸 1~4 指 → 切图形。
-         *
-         * 用 fourFingerCount（不含拇指）判断，因为：
-         * 用户比「3 指」时拇指通常也张开（实际 4 个指头伸出），
-         * 但用户心里想的是「3 指」。
-         */
-        const fc = right.fourFingerCount;
-        if (fc >= 1 && fc <= 4) return `SHAPE${fc}`;
-    }
+    /**
+     * 4) 伸 1~4 指 → 切图形
+     *
+     * 用 fourFingerCount（不含拇指）：
+     * 用户比「3 指」时拇指通常也伸着，但用户心里想的是 3 指。
+     */
+    const fc = h.fourFingerCount;
+    if (fc >= 1 && fc <= 4) return `SHAPE${fc}`;
 
     return STATE.mode;
 }
