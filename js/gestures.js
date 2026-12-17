@@ -507,6 +507,50 @@ export function processGestures(result) {
         const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
         if (handSize < g.minHandSize) continue;
 
+        /**
+         * 手指伸直判定 —— 改用「关节链长度比」而不是「指尖到手腕距离」。
+         *
+         * 用户反馈「比一二三四没反应」。根因：
+         * 之前用 指尖到手腕距离 / 掌宽，这个值受手掌大小、手离镜头远近、
+         * 手腕角度影响很大，同一根手指在不同姿势下差异可达 2 倍。
+         *
+         * 现在用更稳定的方法：
+         *   指尖(TIP) 到 近端指节(PIP) 的距离 / 该手指 MCP 到 TIP 的直线距离
+         *
+         * 伸直时：链是直的 → 比值接近 1
+         * 弯曲时：链是折的 → 比值明显小于 1
+         *
+         * 每根手指的关键点：MCP/PIP/DIP/TIP
+         *   食指 5/6/7/8   中指 9/10/11/12   无名指 13/14/15/16   小指 17/18/19/20
+         */
+        const FINGER_JOINTS = [
+            [5, 6, 7, 8],
+            [9, 10, 11, 12],
+            [13, 14, 15, 16],
+            [17, 18, 19, 20],
+        ];
+
+        const dist2 = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
+
+        const isExtended = (joints) => {
+            const [mcp, pip, dip, tip] = joints;
+            // 关节链总长（MCP→PIP→DIP→TIP）
+            const chain = dist2(mcp, pip) + dist2(pip, dip) + dist2(dip, tip);
+            // 首尾直线距离（MCP→TIP）
+            const straight = dist2(mcp, tip);
+            if (straight < 1e-5) return false;
+            /**
+             * 伸直：chain/straight ≈ 1.0~1.15
+             * 弯曲：chain/straight > 1.4
+             * 阈值取 1.28（宽松一点，戴手套/光线差也能识别）
+             */
+            return chain / straight < 1.28;
+        };
+
+        const extendedFlags = FINGER_JOINTS.map(isExtended);
+        let fingerCount = extendedFlags.filter(Boolean).length;
+
+        // 保留旧的手指伸展度，用于调试显示
         const finger = (i) => Math.hypot(lm[i].x - wrist.x, lm[i].y - wrist.y) / handSize;
         const fingers = [finger(8), finger(12), finger(16), finger(20)];
         const extensionRatio = (fingers[0] + fingers[1] + fingers[2] + fingers[3]) / 4;
@@ -532,17 +576,7 @@ export function processGestures(result) {
             side = swap ? (raw === 'right' ? 'left' : 'right') : raw;
         }
 
-        /**
-         * 数伸出几根手指（食指/中指/无名指/小指）。
-         *
-         * 阈值 1.15：指尖到手腕距离 / 掌宽。
-         * 伸直时约 1.5~2.0，弯曲时约 0.7~1.0，1.15 是安全分界。
-         */
-        const EXTENDED = 1.15;
-        let fingerCount = 0;
-        for (let f = 0; f < 4; f++) {
-            if (fingers[f] > EXTENDED) fingerCount++;
-        }
+        // fingerCount 已在上方用「关节链长度比」算好
 
         /**
          * 捏合：拇指尖与食指尖距离 / 掌宽 < 0.28（拾光圣诞的默认阈值）。
@@ -616,6 +650,14 @@ export function processGestures(result) {
         `f ${active.fingers.map((n) => n.toFixed(2)).join('/')} · shape ${STATE.shape} · spin ${STATE.spin.velocity.toFixed(2)}`
     );
 
+    /**
+     * 更新摄像头预览上的手势角标。
+     *
+     * 用户反馈「比一二三四没反应」——之前完全看不到系统识别到几根手指。
+     * 现在常驻显示：🖐 5指 / ☝ 1指 / ✌ 2指 / 🤟 3指 / 🖖 4指 / 🤏 捏合
+     */
+    updateHandBadge(hands, active);
+
     const wanted = decideMode(hands);
 
     // 防抖：连续 confirmFrames 帧同一个结论才真正切换
@@ -632,6 +674,36 @@ export function processGestures(result) {
 
     // 自动播放/手动选形态时状态条有自己的文案，别被手势覆盖
     if (!STATE.statusLocked) setStatus(MODE_LABEL[STATE.mode] ?? STATE.mode);
+}
+
+/** 更新摄像头预览上的手势角标 */
+function updateHandBadge(hands, active) {
+    const el = document.getElementById('hand-badge');
+    if (!el) return;
+
+    if (!hands.length) {
+        el.textContent = '无手';
+        el.className = 'none';
+        return;
+    }
+
+    const h = active || hands[0];
+    const icons = { 0: '✊', 1: '☝', 2: '✌', 3: '🤟', 4: '🖖' };
+    let icon = icons[h.fingerCount] ?? '🖐';
+    let label = `${h.fingerCount}指`;
+
+    if (h.gesture === 'PINCH') {
+        icon = '🤏';
+        label = '捏合';
+    } else if (h.fingerCount >= 5) {
+        icon = '🖐';
+        label = '5指';
+    }
+
+    el.textContent = `${icon} ${label}`;
+    // 1~4 指可以切形态 → 高亮
+    const canSwitch = h.fingerCount >= 1 && h.fingerCount <= 4 && h.gesture !== 'PINCH';
+    el.className = canSwitch ? 'active' : '';
 }
 
 function resetCandidate() {
