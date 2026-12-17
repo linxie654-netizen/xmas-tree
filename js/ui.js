@@ -253,21 +253,23 @@ function initShapeDock() {
     });
 }
 
+/**
+ * 切换形态。
+ *
+ * 0 = 圣诞树  1 = 星光云  2 = 圣诞花环  3 = 爱心  4 = 散开
+ *
+ * 散开（4）和星光云（1）是两个不同形态：
+ *  - 星光云：粒子聚成中心密集的云团
+ *  - 散开：粒子均匀铺满整个屏幕
+ */
 export function setShape(shape) {
-    const s = Math.max(0, Math.min(3, Number(shape) || 0));
+    const s = Math.max(0, Math.min(4, Number(shape) || 0));
     STATE.shape = s;
+    STATE.focusTarget = null;
 
-    // 形态 0 = 树，需要退出散开状态；其他形态退出 FOCUS
-    if (s === 0) {
-        STATE.focusTarget = null;
-        setStateMode('TREE');
-    } else {
-        STATE.focusTarget = null;
-        // 用 SCATTER 作为「非树」状态的载体，实际位置由 shape 决定
-        setStateMode('SCATTER');
-    }
+    setStateMode(s === 0 ? 'TREE' : 'SCATTER');
 
-    // 更新按钮高亮
+    // 更新按钮高亮（散开没有对应按钮，全部取消高亮）
     const dock = document.getElementById('shape-dock');
     if (dock) {
         dock.querySelectorAll('button[data-shape]').forEach((btn) => {
@@ -275,7 +277,7 @@ export function setShape(shape) {
         });
     }
 
-    const names = ['圣诞树', '星光云', '圣诞花环', '爱心'];
+    const names = ['圣诞树', '星光云', '圣诞花环', '爱心', '散开'];
     setStatus('形态：' + names[s]);
     return s;
 }
