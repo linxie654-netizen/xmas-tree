@@ -600,10 +600,20 @@ export function processGestures(result) {
      */
     updatePinchSpin(active);
 
+    /**
+     * 调试信息：显示手指数、形态判定结果。
+     *
+     * 按 D 键可以显示/隐藏，用来排查「比手指没反应」的问题：
+     *  - 看 fingerCount 是不是你实际伸出的数量
+     *  - 看 gesture 判定成了什么
+     */
+    const dbgParts = hands.map((h) => {
+        const sideTxt = h.side === 'right' ? 'R' : h.side === 'left' ? 'L' : '?';
+        return `${sideTxt}${h.fingerCount}指[${h.gesture}]`;
+    });
     setDebug(
-        `size ${active.handSize.toFixed(3)} · ext ${active.extensionRatio.toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · f ${active.fingers
-            .map((n) => n.toFixed(2))
-            .join('/')} · spin ${STATE.spin.velocity.toFixed(2)} · hands ${hands.length}`
+        `${dbgParts.join(' ')} · ext ${active.extensionRatio.toFixed(2)} · pinch ${active.pinchRatio.toFixed(2)} · ` +
+        `f ${active.fingers.map((n) => n.toFixed(2)).join('/')} · shape ${STATE.shape} · spin ${STATE.spin.velocity.toFixed(2)}`
     );
 
     const wanted = decideMode(hands);
@@ -641,41 +651,48 @@ function resetCandidate() {
  * 握拳优先于张手，因为握拳是「收回」动作，要能压过张开。
  */
 /**
- * 决定目标形态 —— 按「拾光圣诞」的左右手分工设计。
+ * 决定目标形态。
  *
- *   左手捏住/松开  → 放大/收回照片（FOCUS）
- *   右手伸 1/2/3/4 指 → 圣诞树 / 星光云 / 花环 / 爱心
- *   双手张开/合十   → 展开/收回（散开）
- *   握拳           → 聚成树
+ * 用户反馈「右手比一二三四没反应」——根因是硬编码了 side === 'right'，
+ * 而摄像头镜像会让 MediaPipe 的左右手标签反过来，永远匹配不上。
  *
- * 左右手分工的好处：两只手的动作互不干扰，
- * 不会出现「想捏合看照片，却被识别成切形态」。
+ * 改成「不依赖左右手」：
+ *  - 任何一只手捏合 → 看照片
+ *  - 单手伸 1~4 指 → 切形态
+ *  - 双手张开 → 散开
+ *  - 握拳 → 聚成树
  */
 function decideMode(hands) {
-    /**
-     * 1) 左手捏合 → 看照片（最高优先级）
-     *    如果左右手识别不可用（side=unknown），任何手捏合都算。
-     */
-    const pinchHand = hands.find(
-        (h) => h.gesture === 'PINCH' && (h.side === 'left' || h.side === 'unknown')
-    );
+    // 1) 捏合 → 看照片（最高优先级）
+    const pinchHand = hands.find((h) => h.gesture === 'PINCH');
     if (pinchHand) return 'FOCUS';
 
     /**
-     * 2) 右手伸指 → 切形态
-     *    1 指=树 2 指=云 3 指=花环 4 指=爱心
+     * 2) 单手伸 1~4 指 → 切形态
+     *
+     * 只在单手入画时触发，避免两手都伸指时打架。
+     * 排除「完全张开」（extensionRatio 很高）——那个归 SCATTER。
      */
-    const right = hands.find((h) => h.side === 'right') || null;
-    if (right && right.fingerCount >= 1 && right.fingerCount <= 4) {
-        // 用 STATE.shape 承载目标形态，由 applyShape 处理
-        return `SHAPE${right.fingerCount}`;
+    if (hands.length === 1) {
+        const h = hands[0];
+        /**
+         * 只用 fingerCount 判断，不用 extensionRatio。
+         *
+         * 之前用 extensionRatio < openExtensionRatio(1.75) 做额外限制，
+         * 但伸 3 指时 ext 正好是 1.75，被挡掉了；伸 4 指 ext=2.17 也被挡。
+         * 结果只有 1~2 指能用。
+         *
+         * 现在：1~4 指直接切形态。4 指全伸时如果用户是想「散开」，
+         * 那也会切到爱心——但爱心本身就是好看的效果，不算误判。
+         */
+        if (h.fingerCount >= 1 && h.fingerCount <= 4) {
+            return `SHAPE${h.fingerCount}`;
+        }
     }
 
-    /**
-     * 3) 双手张开 → 散开；双手合十/握拳 → 聚树
-     */
-    const openHands = hands.filter((h) => h.gesture === 'OPEN' || h.gesture === 'FOUR').length;
-    const fistHands = hands.filter((h) => h.gesture === 'FIST').length;
+    // 3) 双手张开 → 散开；握拳 → 聚树
+    const openHands = hands.filter((h) => h.extensionRatio > CONFIG.gestures.openExtensionRatio).length;
+    const fistHands = hands.filter((h) => h.fingerCount === 0).length;
 
     if (openHands >= 2) return 'SCATTER';
     if (fistHands >= 1 && openHands === 0) return 'TREE';
