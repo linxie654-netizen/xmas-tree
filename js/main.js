@@ -112,16 +112,13 @@ function animate() {
      * 现在 FOCUS 状态下**保持进入前的形态**：
      * 如果是散开状态看的照片，背景就一直是散开的。
      */
-    let targetMorph;
-    if (STATE.mode === 'FOCUS') {
-        // 照片放大时，背景保持「散开」不变（照片本来就是从散开态点开的）
-        targetMorph = 1;
-    } else if (STATE.shape !== 0) {
-        // 花环/爱心/云 形态：背景散开
-        targetMorph = 1;
-    } else {
-        targetMorph = MORPH_TARGET[STATE.mode] ?? 0;
-    }
+    /**
+     * 形态值（0=树 1=铺满）。
+     *
+     * 只有 shape=0（圣诞树）才需要 morph=0；
+     * 其他形态（云/花环/爱心/散开）以及 FOCUS 都用 morph=1。
+     */
+    const targetMorph = STATE.shape === 0 && STATE.mode !== 'FOCUS' ? 0 : 1;
     morph += (targetMorph - morph) * (1 - Math.exp(-3.4 * dt));
 
     // ---------- 旋转 ----------
@@ -236,18 +233,20 @@ function updateRotation(dt) {
      * rotateAccum 算了却没用上 → 画面完全不动。
      */
     /**
-     * 关键：花环/爱心/云形态**不旋转 mainGroup**。
+     * 自转：所有形态都转（用户反馈「散开不旋转」）。
      *
-     * 它们是面向相机的平面图形（圆环、心形），
-     * 跟着 mainGroup 转就会转到侧面 → 屏幕上看成椭圆/竖条。
-     * 只有树形态才让整个组旋转。
+     * 之前只让树形态转，因为花环/爱心是平面图形，转了会变形。
+     * 但用户明确要求「散开也要旋转」。
+     *
+     * 折中方案：
+     *  - 树 / 散开 / 云：正常自转
+     *  - 花环 / 爱心：也自转，但速度降一半
+     *    （它们是平面图形，慢转不影响识别，还能看到立体感）
      */
-    if (STATE.shape === 0) {
-        mainGroup.rotation.y = rotateAccum + STATE.rotation.y;
-    } else {
-        // 非树形态：组保持正对相机，只留轻微摆动
-        mainGroup.rotation.y = STATE.rotation.y * 0.3;
-    }
+    const isFlatShape = STATE.shape === 2 || STATE.shape === 3;
+    const spinScale = isFlatShape ? 0.5 : 1.0;
+
+    mainGroup.rotation.y = (rotateAccum + STATE.rotation.y) * spinScale;
     mainGroup.rotation.x = STATE.rotation.x;
 }
 
