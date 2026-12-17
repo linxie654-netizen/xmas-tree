@@ -834,66 +834,60 @@ function resetCandidate() {
  * 握拳优先于张手，因为握拳是「收回」动作，要能压过张开。
  */
 /**
- * 决定目标形态 —— 简化版（用户反馈左手捏合总卡 bug，去掉左右手分工）。
+ * 决定目标形态 —— 左手管照片，右手管形态。
  *
- * 手势表：
- *   捏合（任意手）      → 放大看照片
- *   握拳                → 聚成圣诞树
- *   五指张开            → 散开（星光铺满）
- *   伸 1 指             → 圣诞树
- *   伸 2 指             → 星光云
- *   伸 3 指             → 圣诞花环
- *   伸 4 指             → 爱心
+ *   左手捏合 → 放大照片（不松手也一直放大）
+ *   右手握拳 → 聚成圣诞树
+ *   右手五指张开 → 散开
+ *   右手伸 1/2/3/4 指 → 树/星光云/花环/爱心
  *
- * 关键：不再区分左右手，避免 MediaPipe 左右手标签不稳定导致的 bug。
+ * 左右手识别不稳时的兜底：
+ * 如果所有手都是 side='unknown'（MediaPipe 没给标签），
+ * 就退化成「任意手」模式，保证功能不失效。
  */
 function decideMode(hands) {
     if (!hands.length) return STATE.mode;
 
+    const leftHands = hands.filter((h) => h.side === 'left');
+    const rightHands = hands.filter((h) => h.side === 'right');
+    const unknownHands = hands.filter((h) => h.side === 'unknown');
+
     /**
-     * 1) 捏合 → 看照片（任意手，最高优先级）
+     * ---------- 左手捏合 → 看照片 ----------
+     *
+     * 只在左手捏合时触发（用户明确要求）。
+     * 如果左右手标签不可用，任意手捏合都算。
      */
-    const pinchHand = hands.find((h) => h.gesture === 'PINCH');
+    const pinchCandidates = leftHands.length ? leftHands : unknownHands;
+    const pinchHand = pinchCandidates.find((h) => h.gesture === 'PINCH');
     if (pinchHand) return 'FOCUS';
 
     /**
-     * 双手都入画时，只取「手指最多」的那只手来判断，
-     * 避免两只手互相干扰。
+     * ---------- 右手（或兜底）判断形态 ----------
      */
-    const h = hands.reduce((best, cur) =>
-        cur.fingerCount > best.fingerCount ? cur : best, hands[0]);
+    let h;
+    if (rightHands.length) {
+        h = rightHands[0];
+    } else if (unknownHands.length) {
+        // 兜底：取手指最多的那只
+        h = unknownHands.reduce((a, b) => (b.fingerCount > a.fingerCount ? b : a), unknownHands[0]);
+    } else {
+        // 只有左手且没捏合 → 保持现状
+        return STATE.mode;
+    }
+
+    // 握拳 → 聚成圣诞树
+    if (h.fourFingerCount === 0) return 'TREE';
 
     /**
-     * 2) 握拳 → 聚成圣诞树
+     * 五指张开 → 散开
+     *
+     * 四指全伸 + 拇指伸出（thumbReach > 0.80）
      */
-    if (h.fingerCount === 0) return 'TREE';
+    if (h.fourFingerCount === 4 && h.thumbReach > 0.80) return 'SCATTER';
 
     /**
-     * 3) 五指张开 → 散开
-     *
-     * 实测标定（三组数据）：
-     *   拇指大幅外张：thumbSpread 1.54，thumbReach 2.03
-     *   自然五指张开：thumbSpread 0.47，thumbReach 1.04
-     *   拇指收拢：    thumbSpread 0.46，thumbReach 0.59
-     *
-     * 结论：thumbSpread 无法区分「自然张开」和「收拢」（0.47 vs 0.46），
-     * 但 **thumbReach 差异明显**（1.04 vs 0.59）。
-     *
-     * 所以用 thumbReach 判断拇指是否「伸出去」：
-     *  - 五指张开：拇指伸出 → thumbReach > 0.80
-     *  - 伸 4 指（拇指收）：thumbReach ≈ 0.59
-     */
-    const allFourOpen = h.fourFingerCount === 4;
-    const THUMB_REACH_THRESHOLD = 0.80;
-    const thumbOut = h.thumbReach > THUMB_REACH_THRESHOLD;
-
-    if (allFourOpen && thumbOut) return 'SCATTER';
-
-    /**
-     * 4) 伸 1~4 指 → 切图形
-     *
-     * 用 fourFingerCount（不含拇指）：
-     * 用户比「3 指」时拇指通常也伸着，但用户心里想的是 3 指。
+     * 伸 1~4 指 → 切图形
      */
     const fc = h.fourFingerCount;
     if (fc >= 1 && fc <= 4) return `SHAPE${fc}`;
@@ -903,33 +897,64 @@ function decideMode(hands) {
 
 /** 手势代号 → 形态索引 */
 const SHAPE_BY_GESTURE = { SHAPE1: 0, SHAPE2: 1, SHAPE3: 2, SHAPE4: 3 };
-
+/**
+ * 应用手势判定结果。
+ *
+ * 重构要点（修「图形跟散开卡住」）：
+ * 之前 SHAPE2（星光云）和 SCATTER（散开）都设成 STATE.mode='SCATTER'，
+ * 导致「散开」和「星光云」无法区分，切过去就卡住回不来。
+ *
+ * 现在用 STATE.shape 作为唯一真相：
+ *   0 = 圣诞树（mode=TREE）
+ *   1 = 星光云（mode=SCATTER，但 shape=1）
+ *   2 = 圣诞花环
+ *   3 = 爱心
+ *   4 = 散开（mode=SCATTER，shape=4）
+ *
+ * 这样每个形态都有独立的 shape 值，不会互相覆盖。
+ */
 function applyMode(mode) {
-    // 形态切换：SHAPE1..SHAPE4
+    // ---------- 形态切换：SHAPE1..SHAPE4 ----------
     if (typeof mode === 'string' && mode.startsWith('SHAPE')) {
         const shape = SHAPE_BY_GESTURE[mode];
-        if (shape !== undefined && shape !== STATE.shape) {
-            STATE.shape = shape;
-            STATE.focusTarget = null;
-            setStateMode(shape === 0 ? 'TREE' : 'SCATTER');
-            shapeSink(shape);
-        }
+        if (shape === undefined) return;
+
+        // 只有 shape 真的变了才动作
+        if (STATE.shape === shape && STATE.mode !== 'FOCUS') return;
+
+        STATE.shape = shape;
+        STATE.focusTarget = null;
+        setStateMode(shape === 0 ? 'TREE' : 'SCATTER');
+        shapeSink(shape);
         return;
     }
 
-    if (mode === STATE.mode) return;
+    // ---------- 散开 ----------
+    if (mode === 'SCATTER') {
+        // 散开用 shape=4 表示，和星光云（shape=1）区分
+        if (STATE.shape === 4 && STATE.mode === 'SCATTER' && !STATE.focusTarget) return;
+        STATE.shape = 4;
+        STATE.focusTarget = null;
+        setStateMode('SCATTER');
+        shapeSink(4);
+        return;
+    }
 
+    // ---------- 聚成树 ----------
+    if (mode === 'TREE') {
+        if (STATE.shape === 0 && STATE.mode === 'TREE') return;
+        STATE.shape = 0;
+        STATE.focusTarget = null;
+        setStateMode('TREE');
+        shapeSink(0);
+        return;
+    }
+
+    // ---------- 看照片 ----------
     if (mode === 'FOCUS') {
+        if (STATE.mode === 'FOCUS' && STATE.focusTarget) return;
         setMode('FOCUS');
         return;
-    }
-
-    if (mode === 'TREE' || mode === 'SCATTER' || mode === 'BURST') {
-        STATE.focusTarget = null;
-        // 手势切回树/散开时，形态索引同步
-        if (mode === 'TREE') STATE.shape = 0;
-        setStateMode(mode);
-        if (mode !== 'FOCUS') stopAutoplayForGesture();
     }
 }
 
