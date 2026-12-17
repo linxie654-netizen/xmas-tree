@@ -158,6 +158,44 @@ function initCameraPreviewUI() {
             setStatus(isHandOverlayVisible() ? '手部骨架已显示' : '手部骨架已隐藏');
         });
     }
+
+    /**
+     * 左右手互换。
+     *
+     * MediaPipe 的左右手标签在不同设备/浏览器上可能反，
+     * 导致「左手捏合」被当成右手、「右手伸指」被当成左手。
+     * 点这个按钮切换，状态存 localStorage。
+     */
+    const swapBtn = document.getElementById('swap-hands-btn');
+    if (swapBtn) {
+        const KEY = 'grand-luxury-tree:swap-hands';
+        try {
+            if (localStorage.getItem(KEY) === '1') CONFIG.gestures.swapHands = true;
+        } catch { /* 忽略 */ }
+        updateSwapBtn();
+
+        swapBtn.addEventListener('click', () => {
+            CONFIG.gestures.swapHands = !CONFIG.gestures.swapHands;
+            try {
+                localStorage.setItem(KEY, CONFIG.gestures.swapHands ? '1' : '0');
+            } catch { /* 忽略 */ }
+            updateSwapBtn();
+            setStatus(
+                CONFIG.gestures.swapHands
+                    ? '已互换左右手 · 现在是左手捏合看照片'
+                    : '已恢复默认左右手'
+            );
+        });
+    }
+}
+
+function updateSwapBtn() {
+    const btn = document.getElementById('swap-hands-btn');
+    if (!btn) return;
+    const on = CONFIG.gestures.swapHands === true;
+    const textEl = btn.querySelector('.btn-text');
+    if (textEl) textEl.textContent = on ? '已互换' : '左右互换';
+    btn.classList.toggle('active', on);
 }
 
 function updateOverlayBtn() {
