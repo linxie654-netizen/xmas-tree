@@ -846,7 +846,10 @@ function resetCandidate() {
  * 就退化成「任意手」模式，保证功能不失效。
  */
 function decideMode(hands) {
-    if (!hands.length) return STATE.mode;
+    if (!hands.length) {
+        // 手离开画面 → 如果在看照片，照片收回
+        return STATE.mode === 'FOCUS' ? 'EXIT_FOCUS' : STATE.mode;
+    }
 
     const leftHands = hands.filter((h) => h.side === 'left');
     const rightHands = hands.filter((h) => h.side === 'right');
@@ -865,32 +868,37 @@ function decideMode(hands) {
     /**
      * ---------- 右手（或兜底）判断形态 ----------
      */
-    let h;
+    let h = null;
     if (rightHands.length) {
         h = rightHands[0];
     } else if (unknownHands.length) {
         // 兜底：取手指最多的那只
         h = unknownHands.reduce((a, b) => (b.fingerCount > a.fingerCount ? b : a), unknownHands[0]);
-    } else {
-        // 只有左手且没捏合 → 保持现状
-        return STATE.mode;
     }
 
-    // 握拳 → 聚成圣诞树
-    if (h.fourFingerCount === 0) return 'TREE';
+    if (h) {
+        // 握拳 → 聚成圣诞树
+        if (h.fourFingerCount === 0) return 'TREE';
+
+        // 五指张开 → 散开（四指全伸 + 拇指伸出）
+        if (h.fourFingerCount === 4 && h.thumbReach > 0.80) return 'SCATTER';
+
+        // 伸 1~4 指 → 切图形
+        const fc = h.fourFingerCount;
+        if (fc >= 1 && fc <= 4) return `SHAPE${fc}`;
+    }
 
     /**
-     * 五指张开 → 散开
+     * 没有捏合、也没有明确的形态手势 → 如果在看照片，就退出（照片收回）。
      *
-     * 四指全伸 + 拇指伸出（thumbReach > 0.80）
+     * 用户反馈「左手捏合才放图片，松手应该收回去」。
+     * 之前捏合松开后 STATE.mode 还是 FOCUS，照片一直放大不回来；
+     * 再捏合也还是同一张（因为已在 FOCUS 里，applyMode 直接 return）。
+     *
+     * 现在：松手 → EXIT_FOCUS → 照片回到树上；
+     * 下一次捏合 → setMode('FOCUS') → 顺序换下一张。
      */
-    if (h.fourFingerCount === 4 && h.thumbReach > 0.80) return 'SCATTER';
-
-    /**
-     * 伸 1~4 指 → 切图形
-     */
-    const fc = h.fourFingerCount;
-    if (fc >= 1 && fc <= 4) return `SHAPE${fc}`;
+    if (STATE.mode === 'FOCUS') return 'EXIT_FOCUS';
 
     return STATE.mode;
 }
@@ -954,6 +962,15 @@ function applyMode(mode) {
     if (mode === 'FOCUS') {
         if (STATE.mode === 'FOCUS' && STATE.focusTarget) return;
         setMode('FOCUS');
+        return;
+    }
+
+    // ---------- 松手 → 照片收回 ----------
+    if (mode === 'EXIT_FOCUS') {
+        if (STATE.mode !== 'FOCUS') return;
+        STATE.focusTarget = null;
+        // 回到之前的形态（shape 0 = 树，其他 = 散开态）
+        setStateMode(STATE.shape === 0 ? 'TREE' : 'SCATTER');
         return;
     }
 }
