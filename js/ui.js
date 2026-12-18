@@ -704,12 +704,22 @@ function onKeyDown(e) {
  * TREE / SCATTER / BURST / FOCUS 的唯一入口：按钮、键盘、手势都走这里。
  * FOCUS 需要照片，没有就提示，不进入空状态。
  */
+/** 捏合看照片的游标：每次捏合按顺序看下一张 */
+let focusCursor = 0;
+
 export function setMode(mode) {
     // BURST 已合并进 SCATTER（散开和满天是同一个效果）
     if (mode === 'BURST') mode = 'SCATTER';
 
     if (mode === 'FOCUS') {
-        const target = pickRandomPhoto();
+        /**
+         * 用「顺序轮换」而不是随机抽。
+         *
+         * 用户反馈：「怎么来来回回还是那几张照片」。
+         * 之前用 Math.random() 抽，随机有重复 → 老看到同几张。
+         * 现在用游标顺序轮换：每次捏合看下一张，转完一圈再回来。
+         */
+        const target = pickNextPhoto();
         if (!target) {
             setStatus('先选几张照片，再点「看照片」');
             return false;
@@ -725,15 +735,25 @@ export function setMode(mode) {
     return true;
 }
 
+/**
+ * 顺序取下一张照片（循环）。
+ * 只取「用户真正上传的照片」（有 url 的），跳过占位图。
+ */
+function pickNextPhoto() {
+    const photos = sortedPhotoParticles();
+    if (!photos.length) return null;
+    const real = photos.filter((p) => p.url);
+    const pool = real.length ? real : photos;
+
+    const target = pool[focusCursor % pool.length];
+    focusCursor = (focusCursor + 1) % pool.length;
+    return target.group;
+}
+
+/** 随机（保留给 demo 用） */
 function pickRandomPhoto() {
     const photos = sortedPhotoParticles();
     if (!photos.length) return null;
-
-    /**
-     * 优先选「用户真正上传的照片」（有 url 的），
-     * 因为占位图的 url 是空字符串，放大后只能看到雪花图案，
-     * 用户会以为「怎么是照片」—— 那是占位图不是他的照片。
-     */
     const real = photos.filter((p) => p.url);
     const pool = real.length ? real : photos;
     return pool[Math.floor(Math.random() * pool.length)].group;
