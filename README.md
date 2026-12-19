@@ -4,9 +4,9 @@
 
 **挥挥手，让一棵由几千个粒子组成的圣诞树炸裂成星云。**
 
-[**▶ 在线体验**](https://timo8848.github.io/gesture-Christmas_tree-3d_with_photo/) · [English](README.en.md)
+[**▶ 在线体验**](https://linxie654-netizen.github.io/xmas-tree/) · [English](README.en.md)
 
-[![Live Demo](https://img.shields.io/badge/demo-live-d4af37?style=flat-square)](https://timo8848.github.io/gesture-Christmas_tree-3d_with_photo/)
+[![Live Demo](https://img.shields.io/badge/demo-live-d4af37?style=flat-square)](https://linxie654-netizen.github.io/xmas-tree/)
 [![Three.js](https://img.shields.io/badge/three.js-r160-000000?style=flat-square&logo=three.js&logoColor=white)](https://threejs.org/)
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-hand%20tracking-00897b?style=flat-square)](https://developers.google.com/mediapipe)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -87,7 +87,7 @@
 ⚠️ **别直接双击 `index.html`**。项目用了 ES Modules，而且摄像头只在安全上下文里可用，`file://` 协议下两样都会挂。必须起一个本地服务器：
 
 ```bash
-git clone https://github.com/Timo8848/gesture-Christmas_tree-3d_with_photo.git
+git clone https://github.com/linxie654-netizen/xmas-tree.git
 cd gesture-Christmas_tree-3d_with_photo
 
 python3 -m http.server 8000   # 或者：npx http-server .
