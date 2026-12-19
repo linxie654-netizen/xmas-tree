@@ -151,6 +151,21 @@ function loadPhoto(url, name = '') {
 /* ---------------- 造一个气泡 ---------------- */
 
 export function addPhotoToScene(texture, name = '', url = '') {
+    /**
+     * 去重：同名（去掉扩展名）只收一张。
+     *
+     * 用户反馈「捏两下会出现两张同样的照片」：
+     * 「好看照片」原文件夹（HEIC 自动转）和「好看照片-已转JPG」文件夹
+     * 同时传过 → 同一张图有 .heic 和 .jpg 两个条目，
+     * 排序后相邻 → 轮换时同一张照片连续出两次。
+     */
+    const baseName = String(name || '').replace(/\.[^.]+$/, '').toLowerCase();
+    if (baseName && bubbles.some((b) => String(b.name || '').replace(/\.[^.]+$/, '').toLowerCase() === baseName)) {
+        console.warn(`[tree] 重复照片，已跳过 ${name}`);
+        texture.dispose();
+        return false;
+    }
+
     if (bubbles.length >= CONFIG.photos.maxCount) {
         texture.dispose();
         return false;
