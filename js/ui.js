@@ -2,7 +2,7 @@
  * 界面：开始页、加载遮罩、上传、自动播放、音乐控件、快捷键、状态条。
  */
 import { STATE, CONFIG, setStateMode } from './config.js';
-import { handleImageUpload, sortedPhotoParticles } from './photos.js';
+import { handleImageUpload, sortedPhotoParticles, photoCount } from './photos.js';
 import { saveImage } from './capture.js';
 import { isDemoMode } from './demo.js';
 import { getMusicState, toggleMusic, nextTrack, setVolume, startMusic } from './music.js';
@@ -33,8 +33,19 @@ export function initUI() {
     onboardingEl = document.getElementById('onboarding');
     startScreenEl = document.getElementById('start-screen');
 
-    document.getElementById('file-input').addEventListener('change', handleImageUpload);
-    document.getElementById('folder-input').addEventListener('change', handleImageUpload);
+    /**
+     * 上传后显示「已载入 N 张照片」。
+     * 用户反馈「上传18张只看到3张」——给一个明确的数量反馈便于确认。
+     */
+    const onUpload = (e) => {
+        handleImageUpload(e);
+        setTimeout(() => {
+            const n = photoCount();
+            setStatus(`已载入 ${n} 张照片（上限 ${CONFIG.photos.maxCount}）`);
+        }, 1200);
+    };
+    document.getElementById('file-input').addEventListener('change', onUpload);
+    document.getElementById('folder-input').addEventListener('change', onUpload);
     document.getElementById('save-btn').addEventListener('click', onSave);
     document.getElementById('help-btn').addEventListener('click', () => toggleOnboarding(true));
     document.getElementById('onboarding-close').addEventListener('click', () => toggleOnboarding(false));
