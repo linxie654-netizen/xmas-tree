@@ -314,6 +314,21 @@ export function setStarBoost(v) {
     starBoost = Math.max(0, Math.min(1, v));
 }
 
+/**
+ * 显示/隐藏树顶的星星（含光晕、星点）。
+ *
+ * 用户反馈「星星和照片重合」：FOCUS 放大照片时，
+ * 照片框正好盖到屏幕中上方的星星 → 星星从框后面露出来。
+ * 在 FOCUS 时整体隐藏星星即可。
+ */
+export function setStarVisible(v) {
+    if (star) star.visible = v;
+    if (starGlow) starGlow.visible = v;
+    if (starHalo) starHalo.visible = v;
+    if (starSparkle) starSparkle.visible = v;
+    if (starOrbit) starOrbit.visible = v;
+}
+
 export function updateStarPixelRatio(pr) {
     if (starOrbit) starOrbit.material.uniforms.uPixelRatio.value = pr;
 }
