@@ -601,38 +601,80 @@ function applyFrame(b) {
 
 /* ---------------- 上传 ---------------- */
 
-export function handleImageUpload(event) {
-    const files = Array.from(event.target.files || []).filter((f) => f.type.startsWith('image/'));
+const HEIC_RE = /\.(heic|heif)$/i;
 
+/**
+ * 浏览器端 HEIC → JPEG 转换。
+ *
+ * 用户要求「设置里直接转，导入什么格式都可以」。
+ * Chrome 的 <img> 解不了 HEIC（File.type 还是空字符串），
+ * 所以这里用 heic2any（本地 vendor，WASM 解码，不联网）自动转成 JPEG。
+ */
+async function convertHeicToJpeg(file) {
+    if (typeof window.heic2any !== 'function') {
+        throw new Error('heic2any 未加载');
+    }
+    const out = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.92 });
+    return Array.isArray(out) ? out[0] : out;
+}
+
+export function handleImageUpload(event) {
+    const all = Array.from(event.target.files || []);
     // 必须在任何早退之前清空，否则再选同一批文件 change 不会触发
     event.target.value = '';
 
-    if (!files.length) return;
+    const heicFiles = all.filter((f) => HEIC_RE.test(f.name));
+    const directFiles = all.filter((f) => f.type.startsWith('image/') && !HEIC_RE.test(f.name));
+    const total = directFiles.length + heicFiles.length;
+    if (!total) return;
 
     const room = CONFIG.photos.maxCount - photoCount();
     if (room <= 0) {
         console.warn(`[tree] 已达 ${CONFIG.photos.maxCount} 张上限`);
         return;
     }
-    if (files.length > room) {
-        console.warn(`[tree] 选中 ${files.length} 张，只加载前 ${room} 张`);
+    if (total > room) {
+        console.warn(`[tree] 选中 ${total} 张，只加载前 ${room} 张`);
     }
 
-    files.slice(0, room).forEach((file) => {
-        const url = URL.createObjectURL(file);
+    const loadFromBlob = (blob, name) => {
+        const url = URL.createObjectURL(blob);
         textureLoader.load(
             url,
             (texture) => {
                 texture.colorSpace = THREE.SRGBColorSpace;
                 texture.anisotropy = 4;
                 // 全屏播放需要能重新拿到这张图，所以保留 blob URL（不 revoke）
-                addPhotoToScene(texture, file.name, url);
+                addPhotoToScene(texture, name, url);
             },
             undefined,
             () => {
-                console.warn(`[tree] 无法读取 ${file.name}`);
+                console.warn(`[tree] 无法读取 ${name}`);
                 URL.revokeObjectURL(url);
             }
         );
-    });
+    };
+
+    directFiles.slice(0, room).forEach((file) => loadFromBlob(file, file.name));
+
+    // HEIC：自动转 JPEG 后再加载
+    const heicToLoad = heicFiles.slice(0, Math.max(0, room - directFiles.length));
+    if (heicToLoad.length) {
+        const note = document.getElementById('photo-note');
+        if (note) note.textContent = `正在转换 ${heicToLoad.length} 张 HEIC → JPG…`;
+        Promise.all(
+            heicToLoad.map((file) =>
+                convertHeicToJpeg(file)
+                    .then((blob) => { loadFromBlob(blob, file.name); return true; })
+                    .catch((err) => { console.warn(`[tree] HEIC 转换失败 ${file.name}`, err); return false; })
+            )
+        ).then((rs) => {
+            const ok = rs.filter(Boolean).length;
+            console.info(`[tree] HEIC 转换完成 ${ok}/${heicToLoad.length}`);
+            if (note) note.textContent = ok ? `已自动转换 ${ok} 张 HEIC → JPG` : '';
+            import('./ui.js')
+                .then((m) => m.setStatus(`已载入 ${photoCount()} 张照片（上限 ${CONFIG.photos.maxCount}）`))
+                .catch(() => {});
+        });
+    }
 }
