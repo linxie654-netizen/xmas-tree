@@ -245,8 +245,15 @@ function updateRotation(dt) {
      *  - 花环 / 爱心：也自转，但速度降一半
      *    （它们是平面图形，慢转不影响识别，还能看到立体感）
      */
+    /**
+     * 花环/爱心是「正面朝向相机的平面图形」→ 不旋转。
+     *
+     * 之前给它们半速旋转，结果转 4 秒就转向侧面变成一条竖线
+     * （用户要「有形体」的效果，必须一直正面）。
+     * 树/云/散开正常旋转。
+     */
     const isFlatShape = STATE.shape === 2 || STATE.shape === 3;
-    const spinScale = isFlatShape ? 0.5 : 1.0;
+    const spinScale = isFlatShape ? 0 : 1.0;
 
     mainGroup.rotation.y = (rotateAccum + STATE.rotation.y) * spinScale;
     mainGroup.rotation.x = STATE.rotation.x;
