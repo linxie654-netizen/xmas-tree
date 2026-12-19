@@ -122,9 +122,9 @@ export const CONFIG = {
      * 现在大幅下调到「少而精」：粒子少 → 每颗可以更亮更大 → 形状锐利。
      */
     quality: {
-        high:   { foliage: 14000, lights: 5200, ornaments: 160, glow: 200, dust: 1200, stars: 3600, meteors: 90, pixelRatio: 2,    bloom: true },
-        medium: { foliage: 9000,  lights: 3400, ornaments: 120, glow: 140, dust: 800,  stars: 2400, meteors: 60, pixelRatio: 1.75, bloom: true },
-        low:    { foliage: 5500,  lights: 2000, ornaments: 80,  glow: 100, dust: 500,  stars: 1500, meteors: 35, pixelRatio: 1.25, bloom: false },
+        high:   { foliage: 14000, lights: 8000, ornaments: 160, glow: 200, dust: 1200, stars: 3600, meteors: 90, pixelRatio: 2,    bloom: true },
+        medium: { foliage: 9000,  lights: 5200,  ornaments: 120, glow: 140, dust: 800,  stars: 2400, meteors: 60, pixelRatio: 1.75, bloom: true },
+        low:    { foliage: 5500,  lights: 3000,  ornaments: 80,  glow: 100, dust: 500,  stars: 1500, meteors: 35, pixelRatio: 1.25, bloom: false },
     },
     particles: {
         // 各层数量由 applyQuality() 在启动时按设备填入
