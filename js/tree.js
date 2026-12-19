@@ -256,7 +256,18 @@ export function updateStar(dt, morph = 0) {
     // ---- 散开时星星下移到画面视觉中心（不撞标题） ----
     // 树高 24，星星在 y≈13.8；散开时相机看整个星云，
     // 星星要留在中心偏上但不遮标题，所以下移而不是上移。
-    const targetY = STAR_HOME.y - morph * 2.6;
+    let targetY = STAR_HOME.y - morph * 2.6;
+
+    /**
+     * 花环（shape 2）和爱心（shape 3）：星星移到图形正中间。
+     *
+     * 用户要求「星星放在他们图形的中间里面，看起来很有形体」。
+     *  - 花环：环面中心 y=1（aRing 的 y 偏移 +1）
+     *  - 爱心：包围盒中心 y≈-1.32（y 范围 -8.84~6.20）
+     */
+    if (STATE.shape === 2) targetY = 1.0;
+    else if (STATE.shape === 3) targetY = -1.32;
+
     star.position.y += (targetY - star.position.y) * (1 - Math.exp(-3 * dt));
     starGlow.position.copy(star.position);
     starHalo.position.copy(star.position);
