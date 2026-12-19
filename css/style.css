@@ -560,6 +560,7 @@ input[type='file'] {
     position: absolute;
     inset: 0;
     z-index: 180;
+    pointer-events: auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -757,6 +758,12 @@ input[type='file'] {
     position: absolute;
     inset: 0;
     z-index: 190;
+    /**
+     * 关键：#ui-layer 是 pointer-events:none（让鼠标穿透到 canvas），
+     * 子元素必须自己恢复 pointer-events，否则弹窗显示但整层点不到
+     * → 输入框点不了、打不了字。
+     */
+    pointer-events: auto;
     display: flex;
     align-items: center;
     justify-content: center;
