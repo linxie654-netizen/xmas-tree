@@ -4,9 +4,9 @@
 
 **Wave your hand and watch a Christmas tree made of thousands of particles burst into a nebula.**
 
-[**▶ Live Demo**](https://timo8848.github.io/gesture-Christmas_tree-3d_with_photo/) · [中文](README.md)
+[**▶ Live Demo**](https://linxie654-netizen.github.io/xmas-tree/) · [中文](README.md)
 
-[![Live Demo](https://img.shields.io/badge/demo-live-d4af37?style=flat-square)](https://timo8848.github.io/gesture-Christmas_tree-3d_with_photo/)
+[![Live Demo](https://img.shields.io/badge/demo-live-d4af37?style=flat-square)](https://linxie654-netizen.github.io/xmas-tree/)
 [![Three.js](https://img.shields.io/badge/three.js-r160-000000?style=flat-square&logo=three.js&logoColor=white)](https://threejs.org/)
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-hand%20tracking-00897b?style=flat-square)](https://developers.google.com/mediapipe)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -87,7 +87,7 @@ Copy `images/manifest.example.json` as a starting point. If the file doesn't exi
 ⚠️ **Don't open `index.html` by double-clicking it.** The project uses ES Modules, and webcam access requires a secure context — both break under `file://`. Serve it over HTTP:
 
 ```bash
-git clone https://github.com/Timo8848/gesture-Christmas_tree-3d_with_photo.git
+git clone https://github.com/linxie654-netizen/xmas-tree.git
 cd gesture-Christmas_tree-3d_with_photo
 
 python3 -m http.server 8000   # or: npx http-server .
