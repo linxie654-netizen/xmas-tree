@@ -214,6 +214,12 @@ export function addPhotoToScene(texture, name = '', url = '') {
      * 保证它在所有粒子之后绘制，颜色不会被污染。
      */
     photo.renderOrder = 20;
+    /**
+     * 初始状态是「非 FOCUS」→ 照片隐藏，只显示金色小球（shell）。
+     * 之前 photo 默认 visible=true，18 张照片会一直平铺在树上
+     * （用户看到「白方块」），并且首次 FOCUS 的 toggle 也乱掉。
+     */
+    photo.visible = false;
     group.add(photo);
 
     // 4. 衬底（不透明，挡住背后粒子的叠加）
@@ -229,6 +235,7 @@ export function addPhotoToScene(texture, name = '', url = '') {
     backing.scale.set(photoW * 1.04, photoH * 1.04, 1);
     backing.position.z = -0.01;
     backing.renderOrder = 19;
+    backing.visible = false;
     group.add(backing);
 
     /**
@@ -327,9 +334,16 @@ export function updatePhotoLayout() {
         /**
          * 高度：沿树高均匀分布，避开最底部礼物区和最顶部星星。
          */
+        /**
+         * 高度：沿树高分布。
+         *
+         * 顶部上限从 0.86 收到 0.70 → y=4.8。
+         * 因为星星光晕（starHalo scale 15）的底边约在 y=7.1，
+         * 0.86 时最上面那张会挤进光晕里「跟星星卡在一起」。
+         */
         const t = n === 1
             ? 0.55
-            : 0.14 + (0.72 * i) / (n - 1);
+            : 0.14 + (0.56 * i) / (n - 1);
 
         const y = t * fullH - fullH / 2;
 
@@ -543,6 +557,18 @@ function applyFrame(b) {
     const frameH = b.photoH / innerRatioH;
 
     b.frame.scale.set(frameW, frameH, 1);
+
+    /**
+     * 关键修复（用户反馈「相框文字卡住了」）：
+     *
+     * frameInnerRect 的内圈是「上留顶带空间」的，所以内圈中心
+     * 不在画布中心，而是偏下。之前只缩放了 frame，没做偏移 →
+     * 照片就压到顶部彩带上，Merry Christmas 被切掉一半。
+     *
+     * 把 frame 平面沿 Y 轴挪一点，让内圈中心正好对齐照片中心。
+     */
+    b.frame.position.x = (0.5 - (inner.u0 + inner.u1) / 2) * frameW;
+    b.frame.position.y = (0.5 - (inner.v0 + inner.v1) / 2) * frameH;
 
     /**
      * 照片适配内圈：
