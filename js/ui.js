@@ -40,8 +40,8 @@ export function initUI() {
     const onUpload = (e) => {
         /**
          * 先快照文件列表：handleImageUpload 会把 e.target.value 清空。
-         * HEIC 的 File.type 是空字符串，会被 filter 静默丢掉 → 用户以为「只加载了几张」。
-         * 这里单独数出 HEIC 张数并提示。
+         * HEIC 现在由 photos.js 自动转 JPG（heic2any），
+         * 这里的提示文案交给 photos.js 的 photo-note 去写。
          */
         const all = Array.from(e.target.files || []);
         const heicCount = all.filter((f) => /\.(heic|heif)$/i.test(f.name)).length;
@@ -51,11 +51,7 @@ export function initUI() {
             const n = photoCount();
             setStatus(`已载入 ${n} 张照片（上限 ${CONFIG.photos.maxCount}）`);
             const noteEl = document.getElementById('photo-note');
-            if (noteEl) {
-                noteEl.textContent = heicCount
-                    ? `⚠ ${heicCount} 张 HEIC 格式浏览器读不了，请转成 JPG 再传`
-                    : '';
-            }
+            if (noteEl && !heicCount) noteEl.textContent = '';
         }, 1200);
     };
     document.getElementById('file-input').addEventListener('change', onUpload);
