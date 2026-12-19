@@ -129,7 +129,7 @@ const vertexShader = /* glsl */ `
          * 变成椭圆（实测线上就是这个问题）。
          * 所以只有树/云形态参与 uRotate，其他形态用 0。
          */
-        float spinAmount = (uShape < 1.5 || uShape > 3.5) ? 1.0 : 0.5;
+        float spinAmount = (uShape < 1.5 || uShape > 3.5) ? 1.0 : 0.0;
         float c = cos(uRotate * spinAmount);
         float s = sin(uRotate * spinAmount);
         pOut.xz = mat2(c, -s, s, c) * pOut.xz;
