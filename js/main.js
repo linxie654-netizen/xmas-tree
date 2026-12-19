@@ -13,7 +13,7 @@ import { CONFIG, STATE, applyQuality } from './config.js';
 import { initScene, composer, controls, mainGroup, clock, renderer } from './scene.js';
 import {
     createTree, updateStar, updateGifts, updateGroundGlow,
-    setStarBoost, updateStarPixelRatio, applyTheme,
+    setStarBoost, updateStarPixelRatio, applyTheme, setStarVisible,
 } from './tree.js';
 import { initSky, updateSky } from './sky.js';
 import { updateParticleUniforms, MORPH_TARGET } from './particles-gpu.js';
@@ -168,6 +168,8 @@ function animate() {
     updatePhotoBubbles(dt, STATE.mode);
     updateStar(dt, morph);
     updateStarPixelRatio(pr);
+    // FOCUS 放大照片时隐藏树顶星星，避免星星从照片框后面露出来
+    setStarVisible(STATE.mode !== 'FOCUS');
     updateGifts(morph);
     updateGroundGlow(morph);
     updateSky(time, dt, pr, morph);
