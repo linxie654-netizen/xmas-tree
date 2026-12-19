@@ -44,6 +44,10 @@ let candidateFrames = 0;
 /* 识别限频 */
 let lastDetectAt = 0;
 
+/* 手指计数抗抖状态 */
+let fingerSticky = null;   // 上一帧每根手指的伸直状态（迟滞用）
+let countHistory = [];     // 最近 5 帧四指计数的中位滤波
+
 /* ---------------- 摄像头开关状态 ---------------- */
 /** MediaStream 必须存到模块级，否则无法 stop()，摄像头红点会一直亮 */
 let mediaStream = null;
@@ -543,31 +547,48 @@ export function processGestures(result) {
 
         const dist2 = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
 
-        const isExtended = (joints, isThumb = false) => {
+        const fingerRatio = (joints) => {
             const [mcp, pip, dip, tip] = joints;
             // 关节链总长（MCP→PIP→DIP→TIP）
             const chain = dist2(mcp, pip) + dist2(pip, dip) + dist2(dip, tip);
             // 首尾直线距离（MCP→TIP）
             const straight = dist2(mcp, tip);
-            if (straight < 1e-5) return false;
-            /**
-             * 伸直判定。
-             *
-             * 四指：chain/straight < 1.28
-             * 拇指：< 1.22（更严格）
-             *
-             * 之前拇指放宽到 1.45，导致握拳时拇指（微微弯曲）
-             * 也被判成伸直 → fingerCount=1，握拳变成「1 指」。
-             * 现在收紧到 1.22，只有真正伸出的拇指才算。
-             */
-            return chain / straight < (isThumb ? 1.22 : 1.28);
+            if (straight < 1e-5) return 9;
+            return chain / straight;
         };
 
-        const extendedFlags = FINGER_JOINTS.map((j, i) => isExtended(j, i === 0));
-        const fingerCount = extendedFlags.filter(Boolean).length;
+        const ratios = FINGER_JOINTS.map((j) => fingerRatio(j));
 
-        // 不含拇指的四指计数（用于「伸 1~4 指」判定，避免拇指干扰）
-        const fourFingerCount = extendedFlags.slice(1).filter(Boolean).length;
+        /**
+         * 抗抖一：迟滞（hysteresis）。
+         *
+         * 用户反馈「老是在 1 指、2 指、握拳那里打架」——
+         * 手指的 ratio 在阈值附近来回抖 → 每帧数出来的手指数在 0/1/2 之间跳。
+         * 双阈值：< on 判伸直，> off 判弯曲，中间就沿用上一帧的状态。
+         */
+        if (!fingerSticky || fingerSticky.length !== 5) {
+            fingerSticky = ratios.map((r, i) => r < (i === 0 ? 1.22 : 1.28));
+        }
+        const extendedFlags = ratios.map((r, i) => {
+            const onT = i === 0 ? 1.22 : 1.28;
+            const offT = i === 0 ? 1.60 : 1.50;
+            if (r < onT) return true;
+            if (r > offT) return false;
+            return fingerSticky[i]; // 中间地带：沿用上一帧
+        });
+        fingerSticky = extendedFlags.slice();
+
+        /**
+         * 抗抖二：最近 5 帧中位滤波。
+         * 单帧抽风（比如 2 指突然被读成 3 指）会被中位数压掉。
+         */
+        const rawFour = extendedFlags.slice(1).filter(Boolean).length;
+        countHistory.push(rawFour);
+        if (countHistory.length > 5) countHistory.shift();
+        const countSorted = countHistory.slice().sort((a, b) => a - b);
+        const fourFingerCount = countSorted[Math.floor(countSorted.length / 2)];
+
+        const fingerCount = extendedFlags.filter(Boolean).length;
 
         // 保留旧的手指伸展度，用于调试显示
         const finger = (i) => Math.hypot(lm[i].x - wrist.x, lm[i].y - wrist.y) / handSize;
@@ -683,6 +704,8 @@ export function processGestures(result) {
     }
 
     if (!hands.length) {
+        fingerSticky = null;
+        countHistory = [];
         STATE.hand.detected = false;
         STATE.hand.hands = 0;
         // 手离开画面：旋转交给惯性自然减速，而不是突然停
@@ -786,14 +809,13 @@ function updateHandBadge(hands, active) {
     if (h.gesture === 'PINCH') {
         icon = '🤏';
         label = '捏合';
-    } else if (h.fourFingerCount === 0) {
+    } else if (h.fourFingerCount <= 1) {
         /**
          * 四指全收 → 握拳。
-         * 用 fourFingerCount 而不是 fingerCount，
-         * 因为握拳时拇指可能被判成「半伸」。
+         * 1 指也归成握拳（用户要求「不要 1 指」）。
          */
         icon = '✊';
-        label = '0指 握拳';
+        label = '握拳';
     } else {
         const fc = h.fourFingerCount;
         // 和 decideMode 用同一套判定
@@ -802,8 +824,8 @@ function updateHandBadge(hands, active) {
         if (isScatter) {
             icon = '🖐';
             label = '5指 散开';
-        } else if (fc >= 1) {
-            const icons = { 1: '☝', 2: '✌', 3: '🤟', 4: '🖖' };
+        } else if (fc >= 2) {
+            const icons = { 2: '✌', 3: '🤟', 4: '🖖' };
             icon = icons[fc] ?? '🖐';
             label = `${fc}指`;
             canSwitch = true;
@@ -877,15 +899,19 @@ function decideMode(hands) {
     }
 
     if (h) {
-        // 握拳 → 聚成圣诞树
-        if (h.fourFingerCount === 0) return 'TREE';
+        /**
+         * 握拳（0 指）→ 聚成圣诞树。
+         * 1 指不再单独做一个手势（用户要求「不要 1 指」）——
+         * 它和握拳是同一结果，也归到 TREE，这样不会和 2 指打架。
+         */
+        if (h.fourFingerCount <= 1) return 'TREE';
 
         // 五指张开 → 散开（四指全伸 + 拇指伸出）
         if (h.fourFingerCount === 4 && h.thumbReach > 0.80) return 'SCATTER';
 
-        // 伸 1~4 指 → 切图形
+        // 伸 2~4 指 → 切图形（1 指已取消）
         const fc = h.fourFingerCount;
-        if (fc >= 1 && fc <= 4) return `SHAPE${fc}`;
+        if (fc >= 2 && fc <= 4) return `SHAPE${fc}`;
     }
 
     /**
